@@ -15,10 +15,12 @@ import PrivacyGate from '../src/components/PrivacyGate';
 import { registerForPushNotifications } from '../src/utils/pushNotifications';
 import { useClassReminderSync } from '../src/utils/useClassReminderSync';
 import { useNotificationTapRouting } from '../src/utils/useNotificationTapRouting';
+import { useEmergencyAlerts } from '../src/utils/useEmergencyAlerts';
 import { useAccountBlockRouting } from '../src/utils/useAccountBlockRouting';
 import { useRealtimeNotifications } from '../src/utils/useRealtimeNotifications';
 import { useShakeToReport } from '../src/utils/useShakeToReport';
 import { InAppNotificationBanner } from '../src/components/InAppNotificationBanner';
+import { useIncomingCallWatcher } from '../src/calls/useIncomingCallWatcher';
 
 // STATUS: REAL — expo-updates is configured via `eas update:configure`
 // (see app.json's updates.url/runtimeVersion and eas.json's channels).
@@ -267,9 +269,11 @@ export default function RootLayout() {
   useSilentUpdateCheck();
   useClassReminderSync();
   useNotificationTapRouting();
+  useEmergencyAlerts();
   useAccountBlockRouting();
   useRealtimeNotifications(); // live notifications while the app is open (push covers the rest)
   useShakeToReport(); // shake the phone to report a problem
+  useIncomingCallWatcher();
 
   // Expo Router provides the SafeAreaProvider; these are the status-bar / navigation-bar sizes.
   const insets = useSafeAreaInsets();
