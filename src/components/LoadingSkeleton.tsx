@@ -48,10 +48,10 @@ export default function LoadingSkeleton({
       Animated.sequence([
         Animated.timing(translateX, {
           toValue: 420,
-          duration: 1100,
+          duration: 700,
           useNativeDriver: true,
         }),
-        Animated.delay(160),
+        Animated.delay(60),
         Animated.timing(translateX, {
           toValue: -180,
           duration: 0,
