@@ -17,7 +17,7 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#FFFFFF"
       },
-      "versionCode": 8
+      "versionCode": 9
     },
     "web": {
       "bundler": "metro",
