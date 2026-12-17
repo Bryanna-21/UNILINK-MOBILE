@@ -2,7 +2,7 @@
   "expo": {
     "name": "UniLink",
     "slug": "unilink-mobile",
-    "version": "0.2.0",
+    "version": "2.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "unilink",
