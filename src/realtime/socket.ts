@@ -9,7 +9,7 @@ import { socketOrigin } from '../utils/realtimeEvents';
 const API_BASE_URL = (
   process.env.EXPO_PUBLIC_API_URL?.trim() ||
   Constants.expoConfig?.extra?.apiUrl ||
-  'https://unilink-backend-1.onrender.com/api'
+  'https://unilink-frontend.bryannamanu.workers.dev/api'
 ).replace(/\/+$/, '');
 
 let socket: Socket | null = null;

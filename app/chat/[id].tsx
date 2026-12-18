@@ -17,7 +17,7 @@ const POLL_INTERVAL_MS = 4000;
 const API_BASE_URL =
   process.env.EXPO_PUBLIC_API_URL ??
   Constants.expoConfig?.extra?.apiUrl ??
-  'https://unilink-backend-1.onrender.com/api';
+  'https://unilink-frontend.bryannamanu.workers.dev/api';
 
 const SOCKET_BASE_URL = API_BASE_URL.replace(/\/api\/?$/, '');
 
