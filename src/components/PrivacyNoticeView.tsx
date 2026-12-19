@@ -42,12 +42,12 @@ export default function PrivacyNoticeView({ notice }: { notice: PrivacyNotice })
         </View>
       ) : null}
       {notice.intro ? <Linked value={notice.intro} style={styles.body} /> : null}
-      {notice.sections.map((section) => (
+      {(notice.sections ?? []).map((section) => (
         <View key={section.id}>
           <Text style={styles.h2} accessibilityRole="header">
             {section.number}. {section.title}
           </Text>
-          {section.blocks.map((block, i) =>
+          {(section.blocks ?? []).map((block, i) =>
             block.ul ? (
               <View key={i}>
                 {block.ul.map((item, j) => (

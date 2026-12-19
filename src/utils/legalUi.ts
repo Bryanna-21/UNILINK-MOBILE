@@ -35,3 +35,41 @@ export function formatDate(iso: string | null | undefined): string {
   if (Number.isNaN(d.getTime())) return '';
   return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 }
+
+// What the notice screens draw. The server (GET /api/legal/privacy) answers { version, effectiveDate, reviewStatus,
+// complete, openItems, notice: { title, intro, sections } }: the text sits one level down, inside `notice`. This turns that
+// into a flat, always-safe shape. Anything missing or malformed becomes an empty list, never a crash: a notice that cannot
+// be drawn must not take the app down.
+export interface NormalizedNotice {
+  version: string;
+  effectiveDate: string;
+  intro?: string;
+  sections: { id: string; number: number | string; title: string; blocks: { p?: string; ul?: string[] }[] }[];
+  isDraft: boolean;
+  missing: string[];
+}
+
+const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+export function normalizePrivacyNotice(raw: unknown): NormalizedNotice {
+  const outer: Record<string, any> = isObj(raw) ? raw : {};
+  const body: Record<string, any> = isObj(outer.notice) ? outer.notice : outer;
+  const sections = (Array.isArray(body.sections) ? body.sections : []).filter(isObj).map((s: Record<string, any>, i: number) => ({
+    id: String(s.id ?? `section-${i}`),
+    number: typeof s.number === 'number' || typeof s.number === 'string' ? s.number : i + 1,
+    title: String(s.title ?? ''),
+    blocks: (Array.isArray(s.blocks) ? s.blocks : []).filter(isObj).flatMap((b: Record<string, any>): { p?: string; ul?: string[] }[] => {
+      if (Array.isArray(b.ul)) return [{ ul: b.ul.filter((x: unknown) => typeof x === 'string') as string[] }];
+      if (typeof b.p === 'string') return [{ p: b.p }];
+      return [];
+    }),
+  }));
+  return {
+    version: String(outer.version ?? body.version ?? ''),
+    effectiveDate: String(outer.effectiveDate ?? body.effectiveDate ?? ''),
+    intro: typeof body.intro === 'string' ? body.intro : undefined,
+    sections,
+    isDraft: typeof outer.reviewStatus === 'string' ? outer.reviewStatus !== 'reviewed' : outer.isDraft === true,
+    missing: Array.isArray(outer.openItems) ? outer.openItems.filter((x: unknown) => typeof x === 'string') : [],
+  };
+}

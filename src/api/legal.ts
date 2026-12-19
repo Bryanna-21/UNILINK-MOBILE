@@ -1,4 +1,5 @@
 import { api } from './client';
+import { normalizePrivacyNotice } from '../utils/legalUi';
 import type { LegalStatus } from '../utils/legalUi';
 
 // The Privacy Notice endpoints (backend /api/legal). Same server text as the web app, so the two can never disagree.
@@ -24,7 +25,7 @@ export interface PrivacyNotice {
 
 export async function getPrivacyNotice(): Promise<PrivacyNotice> {
   const res = await api.get('/legal/privacy');
-  return res.data?.data ?? res.data;
+  return normalizePrivacyNotice(res.data?.data ?? res.data);
 }
 
 export async function getLegalStatus(): Promise<LegalStatus> {
