@@ -13,6 +13,8 @@ import {
   availableActions,
   mergeMessages,
   lastMineIndex,
+  statusLabel,
+  isTemporaryFailure,
 } from '../chatUi.ts';
 
 test('the dot colours are the ones asked for: red not sent, orange sent, blue delivered, green read', () => {
@@ -90,4 +92,38 @@ test('the newest message you sent', () => {
 
 test('the heart keeps its invisible variation selector, because the server compares the exact characters', () => {
   assert.deepEqual([...REACTION_EMOJIS[1]].map((c) => c.codePointAt(0)), [0x2764, 0xfe0f]);
+});
+
+test('your own messages show your name and @username too, falling back to what this phone knows, then to "You"', () => {
+  const mine = { name: 'Emmanuel Kiprotich', username: 'emma' };
+  assert.deepEqual(senderLabel({ senderId: 'me', senderName: 'Emmanuel Kiprotich', senderUsername: 'emma' }, 'me'), { isMe: true, name: 'Emmanuel Kiprotich', username: 'emma' });
+  assert.deepEqual(senderLabel({ senderId: 'me' }, 'me', mine), { isMe: true, name: 'Emmanuel Kiprotich', username: 'emma' }, 'a message still sending uses the local profile');
+  assert.deepEqual(senderLabel({ senderId: 'me' }, 'me'), { isMe: true, name: 'You', username: null });
+  assert.deepEqual(senderLabel({ senderId: 'x', senderName: 'Amina', senderUsername: 'amina_k' }, 'me', mine), { isMe: false, name: 'Amina', username: 'amina_k' }, 'other people never borrow your profile');
+});
+
+test('the words next to the dot', () => {
+  assert.equal(statusLabel({ pending: 'failed', autoRetry: true }), "Not sent. Will send when you're back online");
+  assert.equal(statusLabel({ pending: 'failed', pendingError: "You can't send messages in this conversation." }), "Not sent: You can't send messages in this conversation.");
+  assert.equal(statusLabel({ pending: 'failed' }), 'Not sent. Tap to retry');
+  assert.equal(statusLabel({ pending: 'sending' }), 'Sending…');
+  assert.equal(statusLabel({ status: 'read' }), 'Read');
+});
+
+test('which failures are worth retrying by themselves', () => {
+  assert.equal(isTemporaryFailure(new Error('Network Error')), true, 'no answer at all');
+  assert.equal(isTemporaryFailure(undefined), true);
+  for (const status of [408, 425, 429, 502, 503, 504]) assert.equal(isTemporaryFailure({ response: { status } }), true, String(status));
+  for (const status of [400, 401, 403, 404, 413, 422, 500]) assert.equal(isTemporaryFailure({ response: { status } }), false, String(status));
+});
+
+test('messages the server accepted but the chat has not loaded yet bridge the gap, without duplicating', () => {
+  const server = [{ _id: 's1', senderId: 'x', text: 'hi', createdAt: 't1' }];
+  const sent = [
+    { _id: 's1', senderId: 'x', text: 'hi', createdAt: 't1' },
+    { _id: 's2', senderId: 'me', text: 'just sent', createdAt: 't2' },
+  ];
+  const merged = mergeMessages(server, [{ localId: 'local-9', text: 'waiting', status: 'failed', createdAt: 't3', autoRetry: true }], 'me', sent);
+  assert.deepEqual(merged.map((m) => m._id), ['s1', 's2', 'local-9']);
+  assert.equal(merged[2].autoRetry, true);
 });

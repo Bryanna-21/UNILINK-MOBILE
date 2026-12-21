@@ -42,6 +42,8 @@ export interface ChatMessage {
   readBy?: string[];
   // Set only on a message that exists on this phone alone (still sending, or failed).
   pending?: 'sending' | 'failed';
+  autoRetry?: boolean; // failed only because the connection is down: it will be sent again by itself
+  pendingError?: string; // why the server refused it, when it did
 }
 
 export interface PendingMessage {
@@ -49,6 +51,8 @@ export interface PendingMessage {
   text: string;
   status: 'sending' | 'failed';
   createdAt: string;
+  autoRetry?: boolean;
+  error?: string;
 }
 
 export type MessageAction = 'react' | 'share' | 'edit' | 'unsend' | 'delete' | 'report';
@@ -61,13 +65,38 @@ export function statusOf(message: Pick<ChatMessage, 'status' | 'pending'>): Deli
   return message.pending ?? normalizeStatus(message.status);
 }
 
-export function senderLabel(message: Pick<ChatMessage, 'senderId' | 'senderName' | 'senderUsername'>, me?: string) {
+// Who to name above a message. Everyone gets their name and @username, you included. Your own messages that the server has
+// not named yet (still sending) use the profile this phone already has; "You" is the last resort.
+export function senderLabel(
+  message: Pick<ChatMessage, 'senderId' | 'senderName' | 'senderUsername'>,
+  me?: string,
+  mine?: { name?: string | null; username?: string | null }
+) {
   const isMe = !!me && message.senderId === me;
-  return {
-    isMe,
-    name: isMe ? 'You' : message.senderName?.trim() || 'Unknown user',
-    username: isMe ? null : message.senderUsername || null,
-  };
+  if (isMe) {
+    return {
+      isMe,
+      name: message.senderName?.trim() || mine?.name?.trim() || 'You',
+      username: message.senderUsername || mine?.username || null,
+    };
+  }
+  return { isMe, name: message.senderName?.trim() || 'Unknown user', username: message.senderUsername || null };
+}
+
+// The words next to the dot. A message waiting only for the connection says so, because that is good news.
+export function statusLabel(message: Pick<ChatMessage, 'status' | 'pending' | 'autoRetry' | 'pendingError'>): string {
+  const status = statusOf(message);
+  if (status === 'failed' && message.autoRetry) return "Not sent. Will send when you're back online";
+  if (status === 'failed' && message.pendingError) return `Not sent: ${message.pendingError}`;
+  return STATUS_LABELS[status];
+}
+
+// Whether a failed send is worth trying again by itself: no answer at all (offline, timed out, server asleep) or a server that
+// said "busy / try again". A refusal such as "you are blocked" is not temporary.
+export function isTemporaryFailure(error: unknown): boolean {
+  const response = (error as { response?: { status?: number } } | null | undefined)?.response;
+  if (!response) return true;
+  return [408, 425, 429, 502, 503, 504].includes(response.status ?? 0);
 }
 
 // One chip per emoji with how many people used it, and whether one of them is you.
@@ -103,15 +132,20 @@ export function availableActions(
 }
 
 // Server messages first (oldest to newest), then the ones still on this phone, which are always the newest.
-export function mergeMessages(server: ChatMessage[], pending: PendingMessage[], me?: string): ChatMessage[] {
+// `sent` are messages the server accepted that the chat has not loaded yet; they bridge the gap so nothing blinks out.
+export function mergeMessages(server: ChatMessage[], pending: PendingMessage[], me?: string, sent: ChatMessage[] = []): ChatMessage[] {
+  const known = new Set(server.map((m) => m._id));
+  const fresh = sent.filter((m) => !known.has(m._id));
   const local: ChatMessage[] = pending.map((p) => ({
     _id: p.localId,
     senderId: me ?? '',
     text: p.text,
     createdAt: p.createdAt,
     pending: p.status,
+    autoRetry: p.autoRetry,
+    pendingError: p.error,
   }));
-  return [...server, ...local];
+  return [...server, ...fresh, ...local];
 }
 
 // Index of the newest message sent by `me`, or -1.

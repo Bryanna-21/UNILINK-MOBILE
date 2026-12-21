@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, useMemo, useEffect } from 'react';
+import { useState, useCallback, useRef, useMemo, useEffect, useSyncExternalStore } from 'react';
 import { View, Text, FlatList, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, KeyboardAvoidingView, Alert, Share } from 'react-native';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { api } from '../../src/api/client';
@@ -9,12 +9,13 @@ import { useAuthStore } from '../../src/store/authStore';
 import { useRealtimeStore } from '../../src/store/realtimeStore';
 import { StatusBanner } from '../../src/components/StatusBanner';
 import { ReportSheet } from '../../src/components/ReportSheet';
+import { outbox } from '../../src/api/outbox';
 import { MessageActionSheet } from '../../src/components/MessageActionSheet';
 import { TypingDots } from '../../src/components/TypingDots';
 import {
   STATUS_COLORS,
-  STATUS_LABELS,
   statusOf,
+  statusLabel,
   senderLabel,
   groupReactions,
   myReaction,
@@ -22,7 +23,6 @@ import {
   mergeMessages,
   lastMineIndex,
   type ChatMessage,
-  type PendingMessage,
   type MessageAction,
 } from '../../src/utils/chatUi';
 import { CallButtons } from '../../src/calls/CallButtons';
@@ -41,9 +41,23 @@ export default function ChatDetailScreen() {
   const colors = useColors();
   const { id } = useLocalSearchParams<{ id: string }>();
   const currentUserId = useAuthStore((s) => s.user?.id);
+  const meName = useAuthStore((s) => s.user?.name);
+  const meUsername = useAuthStore((s) => s.user?.username);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  // Messages that exist on this phone only: still sending, or failed. They show at the bottom until the server has them.
-  const [pending, setPending] = useState<PendingMessage[]>([]);
+  // Messages still waiting to be sent live in the shared outbox (src/api/outbox.ts), so they survive leaving this screen and
+  // go out by themselves when the connection returns.
+  const outboxState = useSyncExternalStore(outbox.subscribe, outbox.getSnapshot);
+  const pending = useMemo(
+    () =>
+      outboxState.items
+        .filter((i) => i.conversationId === id)
+        .map((i) => ({ localId: i.localId, text: i.text, status: i.status, createdAt: i.createdAt, autoRetry: i.autoRetry, error: i.error })),
+    [outboxState.items, id]
+  );
+  const justSent = useMemo(
+    () => outboxState.sent.filter((r) => r.conversationId === id).map((r) => r.message as unknown as ChatMessage),
+    [outboxState.sent, id]
+  );
   const [sheetMessage, setSheetMessage] = useState<ChatMessage | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
@@ -199,7 +213,9 @@ export default function ChatDetailScreen() {
     if (showSpinner) setIsLoading(true);
     try {
       const res = await api.get(`/messages/${id}/messages`);
-      setMessages(res.data?.data || []);
+      const loaded: ChatMessage[] = res.data?.data || [];
+      setMessages(loaded);
+      if (id) outbox.prune(id, loaded.map((m) => m._id));
       setError(null);
     } catch (err: any) {
       if (messages.length === 0) {
@@ -209,6 +225,13 @@ export default function ChatDetailScreen() {
       if (showSpinner) setIsLoading(false);
     }
   };
+
+  // Something this phone had been holding was just accepted by the server: show the real copy now, not at the next poll.
+  const justSentCount = justSent.length;
+  useEffect(() => {
+    if (justSentCount > 0) loadMessages(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [justSentCount]);
 
   // A new message for THIS conversation arrived live (utils/useRealtimeNotifications.ts): fetch it now instead of waiting for the
   // next 4-second poll. The poll stays as the safety net.
@@ -313,19 +336,6 @@ export default function ChatDetailScreen() {
     if (id) socketRef.current?.emit('typing:stop', id);
   };
 
-  // Sends one message. It is already on screen as "sending"; on success the server's copy replaces it, on failure it stays
-  // with a red dot and can be retried.
-  const deliver = async (localId: string, text: string) => {
-    try {
-      await api.post(`/messages/${id}/messages`, { text });
-      await loadMessages(false);
-      setPending((list) => list.filter((p) => p.localId !== localId));
-    } catch (err: any) {
-      setPending((list) => list.map((p) => (p.localId === localId ? { ...p, status: 'failed' } : p)));
-      setError(err?.response?.data?.message || 'Could not send that message.');
-    }
-  };
-
   const handleSend = async () => {
     const text = draft.trim();
     if (!text || isSending || !id) return;
@@ -346,23 +356,17 @@ export default function ChatDetailScreen() {
       return;
     }
 
+    // Goes into the shared outbox: it shows at once as "sending", and if the connection is down it waits and is sent by itself.
     setDraft('');
-    const localId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    setPending((list) => [...list, { localId, text, status: 'sending', createdAt: new Date().toISOString() }]);
-    deliver(localId, text);
+    outbox.enqueue(id, text);
   };
 
-  const retryPending = (localId: string) => {
-    const item = pending.find((p) => p.localId === localId);
-    if (!item) return;
-    setPending((list) => list.map((p) => (p.localId === localId ? { ...p, status: 'sending' } : p)));
-    deliver(localId, item.text);
-  };
+  const retryPending = (localId: string) => outbox.retry(localId);
 
   const discardPending = (localId: string) => {
     Alert.alert('Discard this message?', 'It was not sent.', [
       { text: 'Keep', style: 'cancel' },
-      { text: 'Discard', style: 'destructive', onPress: () => setPending((list) => list.filter((p) => p.localId !== localId)) },
+      { text: 'Discard', style: 'destructive', onPress: () => outbox.discard(localId) },
     ]);
   };
 
@@ -408,7 +412,7 @@ export default function ChatDetailScreen() {
     setDraft('');
   };
 
-  const rows = useMemo(() => mergeMessages(messages, pending, currentUserId), [messages, pending, currentUserId]);
+  const rows = useMemo(() => mergeMessages(messages, pending, currentUserId, justSent), [messages, pending, currentUserId, justSent]);
   const lastMine = useMemo(() => lastMineIndex(rows, currentUserId), [rows, currentUserId]);
   const sheetActions = sheetMessage ? availableActions(sheetMessage, currentUserId) : [];
 
@@ -507,7 +511,7 @@ export default function ChatDetailScreen() {
             </Text>
           }
           renderItem={({ item, index }) => {
-            const label = senderLabel(item, currentUserId);
+            const label = senderLabel(item, currentUserId, { name: meName, username: meUsername });
             const isMine = label.isMe;
             const status = isMine ? statusOf(item) : null;
             const chips = groupReactions(item.reactions, currentUserId);
@@ -520,7 +524,10 @@ export default function ChatDetailScreen() {
               <View style={{ alignSelf: isMine ? 'flex-end' : 'flex-start', maxWidth: '80%' }}>
                 <View style={[styles.senderRow, { alignSelf: isMine ? 'flex-end' : 'flex-start' }]}>
                   {isMine ? (
-                    <Text style={styles.senderName}>You</Text>
+                    <Text style={styles.senderName}>
+                      {label.name}
+                      {label.username ? <Text style={styles.senderUsername}>  @{label.username}</Text> : null}
+                    </Text>
                   ) : (
                     <TouchableOpacity
                       onPress={() => router.push(`/user/${item.senderId}` as any)}
@@ -582,9 +589,9 @@ export default function ChatDetailScreen() {
                     style={styles.statusRow}
                     disabled={item.pending !== 'failed'}
                     onPress={() => retryPending(item._id)}
-                    accessibilityLabel={STATUS_LABELS[status]}
+                    accessibilityLabel={statusLabel(item)}
                   >
-                    {showStatusText ? <Text style={[styles.statusText, status === 'failed' && { color: STATUS_COLORS.failed }]}>{STATUS_LABELS[status]}</Text> : null}
+                    {showStatusText ? <Text style={[styles.statusText, status === 'failed' && { color: STATUS_COLORS.failed }]}>{statusLabel(item)}</Text> : null}
                     <View style={[styles.statusDot, { backgroundColor: STATUS_COLORS[status] }]} />
                   </TouchableOpacity>
                 ) : null}
