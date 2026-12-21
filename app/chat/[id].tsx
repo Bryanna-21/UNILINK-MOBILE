@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef, useMemo, useEffect } from 'react';
-import { View, Text, FlatList, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, KeyboardAvoidingView, Animated } from 'react-native';
+import { View, Text, FlatList, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, KeyboardAvoidingView, Alert, Share } from 'react-native';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { api } from '../../src/api/client';
 import * as SecureStore from 'expo-secure-store';
@@ -9,6 +9,22 @@ import { useAuthStore } from '../../src/store/authStore';
 import { useRealtimeStore } from '../../src/store/realtimeStore';
 import { StatusBanner } from '../../src/components/StatusBanner';
 import { ReportSheet } from '../../src/components/ReportSheet';
+import { MessageActionSheet } from '../../src/components/MessageActionSheet';
+import { TypingDots } from '../../src/components/TypingDots';
+import {
+  STATUS_COLORS,
+  STATUS_LABELS,
+  statusOf,
+  senderLabel,
+  groupReactions,
+  myReaction,
+  availableActions,
+  mergeMessages,
+  lastMineIndex,
+  type ChatMessage,
+  type PendingMessage,
+  type MessageAction,
+} from '../../src/utils/chatUi';
 import { CallButtons } from '../../src/calls/CallButtons';
 import { useColors, Radius, Spacing } from '../../src/constants/theme';
 
@@ -21,20 +37,15 @@ const API_BASE_URL =
 
 const SOCKET_BASE_URL = API_BASE_URL.replace(/\/api\/?$/, '');
 
-interface Message {
-  _id: string;
-  conversationId: string;
-  senderId: string;
-  text: string;
-  createdAt: string;
-  readBy: string[];
-}
-
 export default function ChatDetailScreen() {
   const colors = useColors();
   const { id } = useLocalSearchParams<{ id: string }>();
   const currentUserId = useAuthStore((s) => s.user?.id);
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  // Messages that exist on this phone only: still sending, or failed. They show at the bottom until the server has them.
+  const [pending, setPending] = useState<PendingMessage[]>([]);
+  const [sheetMessage, setSheetMessage] = useState<ChatMessage | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isSending, setIsSending] = useState(false);
@@ -42,13 +53,11 @@ export default function ChatDetailScreen() {
   const [conversationType, setConversationType] = useState<
     'direct' | 'course' | 'group' | 'self' | null
   >(null);
-  const [otherParticipantId, setOtherParticipantId] = useState<string | null>(null);
   const [isOtherTyping, setIsOtherTyping] = useState(false);
   const [reportMessageId, setReportMessageId] = useState<string | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const socketRef = useRef<Socket | null>(null);
   const typingStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const typingOpacity = useRef(new Animated.Value(0.35)).current;
 
   const styles = useMemo(
     () =>
@@ -111,7 +120,24 @@ export default function ChatDetailScreen() {
           marginTop: Spacing.xl,
           paddingHorizontal: Spacing.lg,
         },
-        bubble: { borderRadius: Radius.md, padding: Spacing.md, maxWidth: '80%' },
+        bubble: { borderRadius: Radius.md, padding: Spacing.md, maxWidth: '100%' },
+        bubbleUnsent: { backgroundColor: 'transparent', borderWidth: 1, borderStyle: 'dashed', borderColor: colors.border },
+        bubbleUnsentText: { color: colors.textMuted, fontSize: 13, fontStyle: 'italic' },
+        senderRow: { marginBottom: 2, marginHorizontal: 4 },
+        senderName: { color: colors.textMuted, fontSize: 12, fontWeight: '700' },
+        senderUsername: { color: colors.textMuted, fontSize: 12, fontWeight: '400' },
+        editedText: { fontSize: 10, color: colors.textMuted, marginTop: 2, alignSelf: 'flex-end' },
+        editedTextMine: { color: colors.white, opacity: 0.8 },
+        reactionsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 4 },
+        reactionChip: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 8, paddingVertical: 2, borderRadius: Radius.full, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
+        reactionChipMine: { borderColor: colors.primary },
+        reactionChipText: { fontSize: 12, color: colors.text },
+        statusRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 5, marginTop: 3, marginRight: 4 },
+        statusDot: { width: 8, height: 8, borderRadius: 4 },
+        statusText: { fontSize: 11, color: colors.textMuted },
+        editBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: Spacing.md, paddingVertical: Spacing.xs, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border },
+        editBarText: { color: colors.textMuted, fontSize: 12, fontWeight: '700' },
+        editBarCancel: { color: colors.primary, fontSize: 13, fontWeight: '700', paddingVertical: 4, paddingLeft: Spacing.md },
         bubbleMine: { backgroundColor: colors.primary, alignSelf: 'flex-end' },
         bubbleTheirs: {
           backgroundColor: colors.surface,
@@ -121,7 +147,6 @@ export default function ChatDetailScreen() {
         },
         bubbleText: { color: colors.text, fontSize: 14 },
         bubbleTextMine: { color: colors.white },
-        seenText: { fontSize: 11, color: colors.textMuted, alignSelf: 'flex-end', marginTop: 2, marginRight: 4 },
         composer: {
           flexDirection: 'row',
           padding: Spacing.md,
@@ -165,12 +190,6 @@ export default function ChatDetailScreen() {
           paddingHorizontal: Spacing.md,
           paddingVertical: Spacing.xs,
         },
-        typingDots: {
-          color: colors.textMuted,
-          fontSize: 18,
-          fontWeight: '800',
-          letterSpacing: 2,
-        },
       }),
     [colors]
   );
@@ -209,18 +228,10 @@ export default function ChatDetailScreen() {
       const res = await api.get(`/messages/${id}/info`);
       const info = res.data?.data;
       setConversationType(info?.type ?? null);
-
-      if (info?.type === 'direct' && Array.isArray(info.participantIds)) {
-        const other = info.participantIds.find((pid: string) => pid !== currentUserId);
-        setOtherParticipantId(other ?? null);
-      } else {
-        setOtherParticipantId(null);
-      }
     } catch {
-      // Non-fatal: read receipts simply won't show if this fails,
-      // the chat itself still works via loadMessages independently.
+      // Non-fatal: the chat itself still works via loadMessages independently.
     }
-  }, [id, currentUserId]);
+  }, [id]);
 
   useFocusEffect(
     useCallback(() => {
@@ -294,53 +305,112 @@ export default function ChatDetailScreen() {
     }, [id, loadConversationInfo, currentUserId])
   );
 
-  const handleSend = async () => {
-    if (!draft.trim() || isSending || !id) return;
-    const text = draft.trim();
-
+  const stopTyping = () => {
     if (typingStopTimerRef.current) {
       clearTimeout(typingStopTimerRef.current);
       typingStopTimerRef.current = null;
     }
+    if (id) socketRef.current?.emit('typing:stop', id);
+  };
 
-    socketRef.current?.emit('typing:stop', id);
-    setDraft('');
-    setIsSending(true);
+  // Sends one message. It is already on screen as "sending"; on success the server's copy replaces it, on failure it stays
+  // with a red dot and can be retried.
+  const deliver = async (localId: string, text: string) => {
     try {
       await api.post(`/messages/${id}/messages`, { text });
-      loadMessages(false);
+      await loadMessages(false);
+      setPending((list) => list.filter((p) => p.localId !== localId));
     } catch (err: any) {
+      setPending((list) => list.map((p) => (p.localId === localId ? { ...p, status: 'failed' } : p)));
       setError(err?.response?.data?.message || 'Could not send that message.');
-      setDraft(text);
-    } finally {
-      setIsSending(false);
     }
   };
 
-  useEffect(() => {
-    if (!isOtherTyping) return;
+  const handleSend = async () => {
+    const text = draft.trim();
+    if (!text || isSending || !id) return;
+    stopTyping();
 
-    const animation = Animated.loop(
-      Animated.sequence([
-        Animated.timing(typingOpacity, {
-          toValue: 1,
-          duration: 450,
-          useNativeDriver: true,
-        }),
-        Animated.timing(typingOpacity, {
-          toValue: 0.35,
-          duration: 450,
-          useNativeDriver: true,
-        }),
-      ])
-    );
+    if (editingId) {
+      setIsSending(true);
+      try {
+        await api.patch(`/messages/${id}/messages/${editingId}`, { text });
+        setEditingId(null);
+        setDraft('');
+        await loadMessages(false);
+      } catch (err: any) {
+        setError(err?.response?.data?.message || 'Could not edit that message.');
+      } finally {
+        setIsSending(false);
+      }
+      return;
+    }
 
-    animation.start();
+    setDraft('');
+    const localId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    setPending((list) => [...list, { localId, text, status: 'sending', createdAt: new Date().toISOString() }]);
+    deliver(localId, text);
+  };
 
-    return () => {
-      animation.stop();
-    };
-  }, [isOtherTyping, typingOpacity]);
+  const retryPending = (localId: string) => {
+    const item = pending.find((p) => p.localId === localId);
+    if (!item) return;
+    setPending((list) => list.map((p) => (p.localId === localId ? { ...p, status: 'sending' } : p)));
+    deliver(localId, item.text);
+  };
+
+  const discardPending = (localId: string) => {
+    Alert.alert('Discard this message?', 'It was not sent.', [
+      { text: 'Keep', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: () => setPending((list) => list.filter((p) => p.localId !== localId)) },
+    ]);
+  };
+
+  // Runs a request for one message, then refreshes the chat so the change shows at once.
+  const changeMessage = async (request: () => Promise<unknown>, failure: string) => {
+    try {
+      await request();
+      await loadMessages(false);
+    } catch (err: any) {
+      setError(err?.response?.data?.message || failure);
+    }
+  };
+
+  const reactTo = (message: ChatMessage, emoji: string) =>
+    changeMessage(() => api.post(`/messages/${id}/messages/${message._id}/reactions`, { emoji }), 'Could not add that reaction.');
+
+  const handleChoose = (choice: Exclude<MessageAction, 'react'>) => {
+    const message = sheetMessage;
+    setSheetMessage(null);
+    if (!message) return;
+    if (choice === 'share') {
+      Share.share({ message: message.text }).catch(() => {});
+    } else if (choice === 'edit') {
+      setEditingId(message._id);
+      setDraft(message.text);
+    } else if (choice === 'report') {
+      setReportMessageId(message._id);
+    } else if (choice === 'unsend') {
+      Alert.alert('Unsend this message?', 'It will be removed for everyone in this chat.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Unsend', style: 'destructive', onPress: () => changeMessage(() => api.delete(`/messages/${id}/messages/${message._id}`), 'Could not unsend that message.') },
+      ]);
+    } else if (choice === 'delete') {
+      Alert.alert('Delete this message for you?', 'The other person will still see it.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: () => changeMessage(() => api.post(`/messages/${id}/messages/${message._id}/hide`), 'Could not delete that message.') },
+      ]);
+    }
+  };
+
+  const cancelEdit = () => {
+    setEditingId(null);
+    setDraft('');
+  };
+
+  const rows = useMemo(() => mergeMessages(messages, pending, currentUserId), [messages, pending, currentUserId]);
+  const lastMine = useMemo(() => lastMineIndex(rows, currentUserId), [rows, currentUserId]);
+  const sheetActions = sheetMessage ? availableActions(sheetMessage, currentUserId) : [];
 
   const handleDraftChange = (value: string) => {
     setDraft(value);
@@ -416,7 +486,7 @@ export default function ChatDetailScreen() {
         <ActivityIndicator style={{ marginTop: Spacing.xl }} color={colors.primary} />
       ) : (
         <FlatList
-          data={messages}
+          data={rows}
           keyExtractor={(item) => item._id}
           style={{ flex: 1 }}
           contentContainerStyle={[
@@ -437,38 +507,86 @@ export default function ChatDetailScreen() {
             </Text>
           }
           renderItem={({ item, index }) => {
-            const isMine = item.senderId === currentUserId;
-            // Only the LAST message you sent gets a receipt shown —
-            // matches standard chat-app convention (WhatsApp,
-            // iMessage), avoids a "Seen" label under every single
-            // past message you've sent, which would be clutter and
-            // also redundant (if the newest is seen, the ones before
-            // it necessarily are too, since messages are read in
-            // order via getMessages' bulk markAsRead).
-            const isLastMineMessage =
-              isMine && index === messages.map((m) => m.senderId).lastIndexOf(currentUserId);
-            const isSeen =
-              conversationType === 'direct' &&
-              !!otherParticipantId &&
-              item.readBy?.includes(otherParticipantId);
+            const label = senderLabel(item, currentUserId);
+            const isMine = label.isMe;
+            const status = isMine ? statusOf(item) : null;
+            const chips = groupReactions(item.reactions, currentUserId);
+            const showStatusText = !!status && (index === lastMine || status === 'failed' || status === 'sending');
+            const openMenu = () => {
+              if (item.pending === 'failed') discardPending(item._id);
+              else if (!item.pending) setSheetMessage(item);
+            };
             return (
-              <View>
+              <View style={{ alignSelf: isMine ? 'flex-end' : 'flex-start', maxWidth: '80%' }}>
+                <View style={[styles.senderRow, { alignSelf: isMine ? 'flex-end' : 'flex-start' }]}>
+                  {isMine ? (
+                    <Text style={styles.senderName}>You</Text>
+                  ) : (
+                    <TouchableOpacity
+                      onPress={() => router.push(`/user/${item.senderId}` as any)}
+                      accessibilityRole="link"
+                      accessibilityLabel={`Open ${label.name}'s profile`}
+                    >
+                      <Text style={styles.senderName}>
+                        {label.name}
+                        {label.username ? <Text style={styles.senderUsername}>  @{label.username}</Text> : null}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
                 <TouchableOpacity
-                  activeOpacity={isMine ? 1 : 0.85}
-                  onLongPress={isMine ? undefined : () => setReportMessageId(item._id)}
-                  delayLongPress={450}
-                  style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs]}
-                  accessibilityLabel={`${isMine ? 'You' : 'Them'}: ${item.text}`}
-                  accessibilityHint={isMine ? undefined : 'Press and hold to report this message'}
-                  accessibilityActions={isMine ? undefined : [{ name: 'report', label: 'Report this message' }]}
-                  onAccessibilityAction={isMine ? undefined : () => setReportMessageId(item._id)}
+                  activeOpacity={0.85}
+                  onPress={item.pending === 'failed' ? () => retryPending(item._id) : undefined}
+                  onLongPress={openMenu}
+                  delayLongPress={400}
+                  style={[
+                    styles.bubble,
+                    isMine ? styles.bubbleMine : styles.bubbleTheirs,
+                    item.unsent && styles.bubbleUnsent,
+                    item.pending && { opacity: 0.7 },
+                    { alignSelf: isMine ? 'flex-end' : 'flex-start' },
+                  ]}
+                  accessibilityLabel={item.unsent ? `${label.name}: this message was unsent` : `${label.name}: ${item.text}`}
+                  accessibilityHint={item.pending === 'failed' ? 'Tap to retry. Press and hold to discard.' : 'Press and hold for message options'}
+                  accessibilityActions={item.pending ? undefined : [{ name: 'longpress', label: 'Message options' }]}
+                  onAccessibilityAction={() => openMenu()}
                 >
-                  <Text style={[styles.bubbleText, isMine && styles.bubbleTextMine]}>{item.text}</Text>
+                  {item.unsent ? (
+                    <Text style={styles.bubbleUnsentText}>This message was unsent</Text>
+                  ) : (
+                    <>
+                      <Text style={[styles.bubbleText, isMine && styles.bubbleTextMine]}>{item.text}</Text>
+                      {item.editedAt ? <Text style={[styles.editedText, isMine && styles.editedTextMine]}>edited</Text> : null}
+                    </>
+                  )}
                 </TouchableOpacity>
-                {isLastMineMessage && isSeen ? (
-                  <Text style={styles.seenText} accessibilityLabel="Seen">
-                    Seen
-                  </Text>
+                {chips.length > 0 ? (
+                  <View style={[styles.reactionsRow, { justifyContent: isMine ? 'flex-end' : 'flex-start' }]}>
+                    {chips.map((chip) => (
+                      <TouchableOpacity
+                        key={chip.emoji}
+                        style={[styles.reactionChip, chip.mine && styles.reactionChipMine]}
+                        onPress={() => reactTo(item, chip.emoji)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${chip.emoji} ${chip.count}${chip.mine ? ', yours. Tap to remove' : ''}`}
+                      >
+                        <Text style={styles.reactionChipText}>
+                          {chip.emoji} {chip.count}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                ) : null}
+                {status ? (
+                  <TouchableOpacity
+                    style={styles.statusRow}
+                    disabled={item.pending !== 'failed'}
+                    onPress={() => retryPending(item._id)}
+                    accessibilityLabel={STATUS_LABELS[status]}
+                  >
+                    {showStatusText ? <Text style={[styles.statusText, status === 'failed' && { color: STATUS_COLORS.failed }]}>{STATUS_LABELS[status]}</Text> : null}
+                    <View style={[styles.statusDot, { backgroundColor: STATUS_COLORS[status] }]} />
+                  </TouchableOpacity>
                 ) : null}
               </View>
             );
@@ -478,20 +596,40 @@ export default function ChatDetailScreen() {
 
       <ReportSheet visible={reportMessageId !== null} onClose={() => setReportMessageId(null)} entityType="message" entityId={reportMessageId || ''} />
 
+      <MessageActionSheet
+        visible={sheetMessage !== null}
+        actions={sheetActions}
+        myReaction={sheetMessage ? myReaction(sheetMessage.reactions, currentUserId) : null}
+        onClose={() => setSheetMessage(null)}
+        onReact={(emoji) => {
+          const message = sheetMessage;
+          setSheetMessage(null);
+          if (message) reactTo(message, emoji);
+        }}
+        onChoose={handleChoose}
+      />
+
       {isOtherTyping ? (
         <View style={styles.typingRow} accessibilityLabel="The other person is typing">
           <View style={styles.typingBubble}>
-            <Animated.Text style={[styles.typingDots, { opacity: typingOpacity }]}>
-              •••
-            </Animated.Text>
+            <TypingDots color={colors.textMuted} />
           </View>
+        </View>
+      ) : null}
+
+      {editingId ? (
+        <View style={styles.editBar}>
+          <Text style={styles.editBarText}>Editing message</Text>
+          <TouchableOpacity onPress={cancelEdit} accessibilityRole="button" accessibilityLabel="Cancel editing">
+            <Text style={styles.editBarCancel}>Cancel</Text>
+          </TouchableOpacity>
         </View>
       ) : null}
 
       <View style={styles.composer}>
         <TextInput
           style={styles.input}
-          placeholder="Type a message"
+          placeholder={editingId ? 'Edit your message' : 'Type a message'}
           placeholderTextColor={colors.textMuted}
           value={draft}
           onChangeText={handleDraftChange}
@@ -506,7 +644,7 @@ export default function ChatDetailScreen() {
           accessibilityLabel="Send"
           accessibilityState={{ disabled: !draft.trim() || isSending, busy: isSending }}
         >
-          {isSending ? <ActivityIndicator size="small" color={colors.white} /> : <Text style={styles.sendButtonText}>Send</Text>}
+          {isSending ? <ActivityIndicator size="small" color={colors.white} /> : <Text style={styles.sendButtonText}>{editingId ? 'Save' : 'Send'}</Text>}
         </TouchableOpacity>
       </View>
     </KeyboardAvoidingView>
