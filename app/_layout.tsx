@@ -12,6 +12,8 @@ import { promptBiometric } from '../src/utils/biometricAuth';
 import { LoadingSplash } from '../src/components/LoadingSplash';
 import { UpdateGate } from '../src/components/UpdateGate';
 import PrivacyGate from '../src/components/PrivacyGate';
+import { CrashReportPrompt } from '../src/components/CrashReportPrompt';
+import { installCrashCatcher, setCurrentScreen } from '../src/utils/crashLog';
 import { registerForPushNotifications } from '../src/utils/pushNotifications';
 import { useClassReminderSync } from '../src/utils/useClassReminderSync';
 import { useNotificationTapRouting } from '../src/utils/useNotificationTapRouting';
@@ -34,6 +36,10 @@ import { useIncomingCallWatcher } from '../src/calls/useIncomingCallWatcher';
 // Development/Expo Go launches are ignored.
 function useSilentUpdateCheck() {
   const segments = useSegments() as string[];
+  // Where the app is, remembered for the "closed unexpectedly" report.
+  useEffect(() => {
+    setCurrentScreen('/' + segments.join('/'));
+  }, [segments]);
   const segmentsRef = useRef<string[]>(segments);
   segmentsRef.current = segments;
   const updateReadyRef = useRef(false);
@@ -230,6 +236,8 @@ function BiometricUnlockScreen() {
   );
 }
 
+installCrashCatcher();
+
 export default function RootLayout() {
   const hydrateAuth = useAuthStore((s) => s.hydrate);
   const isAuthHydrated = useAuthStore((s) => s.isHydrated);
@@ -305,6 +313,7 @@ export default function RootLayout() {
       <StatusBar style={themeMode === 'dark' ? 'light' : 'dark'} />
       <UpdateGate />
       <PrivacyGate />
+      <CrashReportPrompt />
       <InAppNotificationBanner />
       <Stack
         screenOptions={{

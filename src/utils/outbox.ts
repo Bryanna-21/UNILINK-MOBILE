@@ -10,7 +10,8 @@
 export interface OutboxItem {
   localId: string;
   conversationId: string;
-  text: string;
+  text: string; // the message, or the caption of an attachment
+  attachment?: { uri: string; name: string; type: string; size?: number | null };
   status: 'sending' | 'failed';
   createdAt: string;
   autoRetry: boolean; // true while it is simply waiting for the connection
@@ -83,8 +84,8 @@ export function createOutbox(deps: Deps) {
         listeners.delete(listener);
       };
     },
-    enqueue(conversationId: string, text: string): string {
-      const item: OutboxItem = { localId: makeId(), conversationId, text, status: 'sending', createdAt: now(), autoRetry: false };
+    enqueue(conversationId: string, text: string, attachment?: OutboxItem['attachment']): string {
+      const item: OutboxItem = { localId: makeId(), conversationId, text, ...(attachment ? { attachment } : {}), status: 'sending', createdAt: now(), autoRetry: false };
       set({ items: [...state.items, item] });
       void flush();
       return item.localId;

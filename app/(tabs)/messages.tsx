@@ -1,5 +1,5 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
-import { View, Text, FlatList, TouchableOpacity, StyleSheet, RefreshControl, ScrollView, Image, ActivityIndicator } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, StyleSheet, RefreshControl, ScrollView, Image, ActivityIndicator, Alert } from 'react-native';
 import { useFocusEffect, router } from 'expo-router';
 import { api } from '../../src/api/client';
 import { useAuthStore, UserRole } from '../../src/store/authStore';
@@ -8,6 +8,10 @@ import { useRealtimeStore } from '../../src/store/realtimeStore';
 import { useColors, Radius, Spacing } from '../../src/constants/theme';
 import UniLinkAIIcon from '../../src/components/UniLinkAIIcon';
 import LoadingSkeleton, { LoadingSkeletonList } from '../../src/components/LoadingSkeleton';
+import { Avatar } from '../../src/components/Avatar';
+import { OptionSheet } from '../../src/components/OptionSheet';
+import { NicknameDialog } from '../../src/components/NicknameDialog';
+import { chatMenuOptions, isUnreadRow, profileName, type ListProfile } from '../../src/utils/chatList';
 
 // STATUS: REAL — matches web's src/pages/Messages.js and
 // src/services/messageService.js exactly, both read directly rather
@@ -51,6 +55,10 @@ interface Conversation {
     createdAt: string;
   } | null;
   isPinned?: boolean;
+  isMuted?: boolean;
+  markedUnread?: boolean;
+  blockedByMe?: boolean;
+  participantProfiles?: ListProfile[];
 }
 
 const TABS = ['Messages', 'Unread', 'Communities', 'Lecturers'] as const;
@@ -63,6 +71,10 @@ export default function MessagesScreen() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [participantNames, setParticipantNames] = useState<Record<string, string>>({});
   const [participantRoles, setParticipantRoles] = useState<Record<string, UserRole>>({});
+  const [participantAvatars, setParticipantAvatars] = useState<Record<string, string | null>>({});
+  const [participantNicknames, setParticipantNicknames] = useState<Record<string, string>>({});
+  const [menuFor, setMenuFor] = useState<Conversation | null>(null);
+  const [nicknameFor, setNicknameFor] = useState<{ userId: string; name: string; current: string } | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isOpeningSavedMessages, setIsOpeningSavedMessages] = useState(false);
@@ -398,44 +410,50 @@ export default function MessagesScreen() {
       setConversations(list);
       setError(null);
 
-      // Resolve a name + role for every direct conversation's other
-      // participant, same as web: course/group conversations already
-      // carry their own title and need no lookup. Role is needed
-      // specifically for the Lecturers tab filter below.
-      const directOtherIds = list
-        .filter((c) => c.type === 'direct')
-        .map((c) => c.participantIds.find((id) => id !== currentUserId))
-        .filter((id): id is string => !!id);
-
-      // Also resolve the sender of each conversation's last message,
-      // for group/course previews ("James: Assignment is due...") —
-      // merged into the SAME lookup batch as direct-conversation
-      // participants rather than a second separate pass, since a
-      // sender's id may already be covered by the direct-participant
-      // set (e.g. the other person in a direct chat is both the
-      // "other participant" AND, if they sent last, the "sender").
-      const lastMessageSenderIds = list
-        .map((c) => c.lastMessage?.senderId)
-        .filter((id): id is string => !!id && id !== currentUserId);
-
-      const uniqueIds = [...new Set([...directOtherIds, ...lastMessageSenderIds])];
-
-      const results = await Promise.allSettled(uniqueIds.map((id) => api.get(`/profile/summary/${id}`)));
-
+      // Names, photos, roles and my private nicknames arrive with the list itself, in one request, so the screen no longer asks
+      // the server about each person separately. Anyone the list does not cover (for example the sender of a group's last
+      // message) is looked up on their own.
       const names: Record<string, string> = {};
       const roles: Record<string, UserRole> = {};
+      const avatars: Record<string, string | null> = {};
+      const nicknames: Record<string, string> = {};
+      list.forEach((c) =>
+        (c.participantProfiles || []).forEach((person) => {
+          names[person.id] = profileName(person) || 'Unknown User';
+          roles[person.id] = (person.role as UserRole) || 'student';
+          avatars[person.id] = person.avatarUrl || null;
+          if (person.nickname) nicknames[person.id] = person.nickname;
+        })
+      );
+
+      const wanted = new Set<string>();
+      list.forEach((c) => {
+        if (c.type === 'direct') {
+          const other = c.participantIds.find((id) => id !== currentUserId);
+          if (other) wanted.add(other);
+        }
+        const sender = c.lastMessage?.senderId;
+        if (sender && sender !== currentUserId) wanted.add(sender);
+      });
+      const missing = [...wanted].filter((id) => !(id in names));
+      const results = await Promise.allSettled(missing.map((id) => api.get(`/profile/summary/${id}`)));
       results.forEach((result, i) => {
-        const id = uniqueIds[i];
+        const id = missing[i];
         if (result.status === 'fulfilled') {
-          names[id] = result.value.data?.data?.name || 'Unknown User';
-          roles[id] = result.value.data?.data?.role || 'student';
+          const data = result.value.data?.data;
+          names[id] = data?.name || 'Unknown User';
+          roles[id] = data?.role || 'student';
+          avatars[id] = data?.avatarUrl || null;
         } else {
           names[id] = 'Unknown User';
           roles[id] = 'student';
+          avatars[id] = null;
         }
       });
       setParticipantNames(names);
       setParticipantRoles(roles);
+      setParticipantAvatars(avatars);
+      setParticipantNicknames(nicknames);
     } catch (err: any) {
       setError(err?.response?.data?.message || 'Could not load your messages.');
     } finally {
@@ -655,6 +673,69 @@ export default function MessagesScreen() {
     }
   };
 
+  const patchConversation = (conversationId: string, patch: Partial<Conversation>) =>
+    setConversations((prev) => prev.map((c) => (c._id === conversationId ? { ...c, ...patch } : c)));
+
+  // One call that tells the person plainly if it did not work, and puts the screen back as it was.
+  const attempt = async (request: () => Promise<unknown>, undo: () => void, failure: string) => {
+    try {
+      await request();
+    } catch (err: any) {
+      undo();
+      Alert.alert('Something went wrong', err?.response?.data?.message || failure);
+    }
+  };
+
+  const handleMenuChoice = (choice: string) => {
+    const conv = menuFor;
+    setMenuFor(null);
+    if (!conv) return;
+    const otherId = conv.type === 'direct' ? getOtherParticipantId(conv) : undefined;
+
+    if (choice === 'pin') {
+      handleTogglePin(conv._id);
+    } else if (choice === 'mute') {
+      const was = !!conv.isMuted;
+      patchConversation(conv._id, { isMuted: !was });
+      attempt(() => api.post(`/messages/${conv._id}/mute`), () => patchConversation(conv._id, { isMuted: was }), 'Could not change mute. Please try again.');
+    } else if (choice === 'read') {
+      const wasUnread = isUnreadRow(conv);
+      const before = { unreadCount: conv.unreadCount, markedUnread: conv.markedUnread };
+      patchConversation(conv._id, wasUnread ? { unreadCount: 0, markedUnread: false } : { markedUnread: true });
+      attempt(() => api.post(`/messages/${conv._id}/${wasUnread ? 'read' : 'unread'}`), () => patchConversation(conv._id, before), 'Could not update this chat. Please try again.');
+    } else if (choice === 'nickname' && otherId) {
+      const realName = conv.participantProfiles?.find((person) => person.id === otherId)?.name || participantNames[otherId] || 'this person';
+      setNicknameFor({ userId: otherId, name: realName, current: participantNicknames[otherId] || '' });
+    } else if (choice === 'block' && otherId) {
+      const name = participantNames[otherId] || 'this person';
+      if (conv.blockedByMe) {
+        attempt(async () => { await api.delete(`/people/blocks/${otherId}`); patchConversation(conv._id, { blockedByMe: false }); }, () => {}, 'Could not unblock. Please try again.');
+      } else {
+        Alert.alert(`Block ${name}?`, `You will not receive their messages, and they will not be told. They can still write to you, but nothing reaches you. You will also stop following each other.`, [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Block', style: 'destructive', onPress: () => attempt(async () => { await api.post(`/people/blocks/${otherId}`); patchConversation(conv._id, { blockedByMe: true }); }, () => {}, 'Could not block. Please try again.') },
+        ]);
+      }
+    } else if (choice === 'delete') {
+      Alert.alert('Delete this chat?', 'It disappears for you only. The other people keep it, and it returns if they write again.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: () => attempt(async () => { await api.delete(`/messages/${conv._id}`); setConversations((prev) => prev.filter((c) => c._id !== conv._id)); }, () => {}, 'Could not delete this chat. Please try again.') },
+      ]);
+    }
+  };
+
+  const saveNickname = async (nickname: string) => {
+    const target = nicknameFor;
+    setNicknameFor(null);
+    if (!target) return;
+    try {
+      await api.put(`/people/nicknames/${target.userId}`, { nickname });
+      await loadConversations();
+    } catch (err: any) {
+      Alert.alert('Could not save', err?.response?.data?.message || 'Please try again.');
+    }
+  };
+
   const handleOpenSavedMessages = async () => {
     if (isOpeningSavedMessages) return;
 
@@ -696,7 +777,7 @@ export default function MessagesScreen() {
     switch (activeTab) {
       case 'Unread':
         list = conversations.filter(
-          (c) => c.type !== 'self' && (c.unreadCount || 0) > 0
+          (c) => c.type !== 'self' && isUnreadRow(c)
         );
         break;
       case 'Communities':
@@ -829,14 +910,17 @@ export default function MessagesScreen() {
             renderItem={({ item }) => {
             const displayTitle = getDisplayTitle(item);
             const unread = item.unreadCount || 0;
+            const showUnread = isUnreadRow(item);
+            const otherPersonId = item.type === 'direct' ? getOtherParticipantId(item) : undefined;
             return (
               <TouchableOpacity
                 style={styles.chatRow}
                 onPress={() => router.push(`/chat/${item._id}` as any)}
-                onLongPress={() => handleTogglePin(item._id)}
+                onLongPress={() => setMenuFor(item)}
+                delayLongPress={350}
                 accessibilityRole="button"
-                accessibilityLabel={`${displayTitle}${item.type !== 'direct' ? `, ${item.type}` : ''}${unread > 0 ? `, ${unread} unread` : ''}${item.isPinned ? ', pinned' : ''}`}
-                accessibilityHint="Double tap to open, long press to pin or unpin"
+                accessibilityLabel={`${displayTitle}${item.type !== 'direct' ? `, ${item.type}` : ''}${unread > 0 ? `, ${unread} unread` : item.markedUnread ? ', marked unread' : ''}${item.isPinned ? ', pinned' : ''}${item.isMuted ? ', muted' : ''}`}
+                accessibilityHint="Double tap to open, long press for more options"
               >
                 {item.isPinned ? (
                   <View
@@ -845,10 +929,10 @@ export default function MessagesScreen() {
                     importantForAccessibility="no"
                   />
                 ) : null}
-                <View style={styles.avatar} accessibilityElementsHidden importantForAccessibility="no">
-                  <Text style={styles.avatarText}>{displayTitle.charAt(0).toUpperCase()}</Text>
+                <View accessibilityElementsHidden importantForAccessibility="no">
+                  <Avatar name={displayTitle} uri={otherPersonId ? participantAvatars[otherPersonId] : null} size={46} />
                 </View>
-                {unread > 0 ? (
+                {showUnread ? (
                   <View
                     style={styles.unreadDot}
                     accessibilityElementsHidden
@@ -856,12 +940,12 @@ export default function MessagesScreen() {
                   />
                 ) : null}
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.chatName, unread > 0 && styles.chatNameUnread]}>
+                  <Text style={[styles.chatName, showUnread && styles.chatNameUnread]}>
                     {displayTitle}
                   </Text>
                   {item.lastMessage ? (
                     <Text
-                      style={[styles.chatPreview, unread > 0 && styles.chatPreviewUnread]}
+                      style={[styles.chatPreview, showUnread && styles.chatPreviewUnread]}
                       numberOfLines={1}
                     >
                       {item.type !== 'direct' && item.lastMessage.senderId !== currentUserId
@@ -885,6 +969,8 @@ export default function MessagesScreen() {
                   ) : (
                     <Text style={styles.chatTime}>{formatTime(item.lastMessageAt)}</Text>
                   )}
+                  {item.markedUnread && unread === 0 ? <View style={[styles.unreadDot, { marginLeft: 0, marginTop: 4, width: 10, height: 10, borderRadius: 5 }]} /> : null}
+                  {item.isMuted ? <Text style={styles.chatTime} accessibilityElementsHidden>🔕</Text> : null}
                 </View>
               </TouchableOpacity>
             );
@@ -893,6 +979,23 @@ export default function MessagesScreen() {
           </View>
         </>
       )}
+
+      <OptionSheet
+        visible={menuFor !== null}
+        title={menuFor ? getDisplayTitle(menuFor) : undefined}
+        subtitle={menuFor?.type === 'direct' ? 'Chat options' : menuFor ? `${menuFor.type} chat options` : undefined}
+        avatar={menuFor ? <Avatar name={getDisplayTitle(menuFor)} uri={menuFor.type === 'direct' ? participantAvatars[getOtherParticipantId(menuFor)] : null} size={40} /> : undefined}
+        options={menuFor ? chatMenuOptions(menuFor, menuFor.type === 'direct' ? participantNicknames[getOtherParticipantId(menuFor)] : null) : []}
+        onChoose={handleMenuChoice}
+        onClose={() => setMenuFor(null)}
+      />
+      <NicknameDialog
+        visible={nicknameFor !== null}
+        name={nicknameFor?.name || ''}
+        initial={nicknameFor?.current || ''}
+        onSave={saveNickname}
+        onClose={() => setNicknameFor(null)}
+      />
 
       <TouchableOpacity
         style={styles.aiFloatingButton}

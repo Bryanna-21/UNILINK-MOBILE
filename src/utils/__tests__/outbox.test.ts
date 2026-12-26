@@ -129,3 +129,25 @@ test('discard removes a message; subscribers are told about every change and sna
   outbox.enqueue('conv1', 'after unsubscribe');
   assert.equal(told, count);
 });
+
+test('an attachment travels with its message through every attempt', async () => {
+  const seen: Array<OutboxItem['attachment']> = [];
+  const outbox = createOutbox({
+    send: async (item) => {
+      seen.push(item.attachment);
+      if (seen.length === 1) throw Object.assign(new Error('Network Error'), { temporary: true });
+      return { _id: 'srv-1' };
+    },
+    isTemporary: (e: any) => !!e?.temporary,
+    makeId: () => 'id-1',
+  });
+  const file = { uri: 'file:///a/pic.jpg', name: 'pic.jpg', type: 'image/jpeg', size: 1234 };
+  outbox.enqueue('conv1', 'a caption', file);
+  await settle();
+  await outbox.flush();
+  assert.deepEqual(seen, [file, file], 'the same file on the retry');
+  assert.deepEqual(outbox.getSnapshot().items, []);
+  const plain = createOutbox({ send: async () => ({ _id: 'x' }), isTemporary: () => false });
+  plain.enqueue('conv1', 'no file');
+  assert.equal('attachment' in plain.getSnapshot().items[0], false);
+});

@@ -38,6 +38,10 @@ export interface ChatMessage {
   unsent?: boolean;
   editedAt?: string | null;
   fileUrl?: string | null;
+  fileName?: string | null;
+  fileType?: string | null;
+  fileSize?: number | null;
+  localAttachment?: { uri: string; name: string; type: string; size?: number | null }; // a file still on this phone only
   reactions?: ChatReaction[];
   readBy?: string[];
   // Set only on a message that exists on this phone alone (still sending, or failed).
@@ -53,6 +57,7 @@ export interface PendingMessage {
   createdAt: string;
   autoRetry?: boolean;
   error?: string;
+  attachment?: { uri: string; name: string; type: string; size?: number | null };
 }
 
 export type MessageAction = 'react' | 'share' | 'edit' | 'unsend' | 'delete' | 'report';
@@ -144,6 +149,7 @@ export function mergeMessages(server: ChatMessage[], pending: PendingMessage[], 
     pending: p.status,
     autoRetry: p.autoRetry,
     pendingError: p.error,
+    localAttachment: p.attachment,
   }));
   return [...server, ...fresh, ...local];
 }

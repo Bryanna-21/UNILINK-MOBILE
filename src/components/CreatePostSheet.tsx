@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
+import { beginActivity, endActivity } from '../utils/crashLog';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '../api/client';
 import { useColors, Radius, Spacing } from '../constants/theme';
@@ -207,12 +208,14 @@ export function CreatePostSheet({ visible, onClose, onPosted }: Props) {
     try {
       // The system picker needs no storage permission, so there is no permission prompt
       // to get denied and dead-end the user.
+      await beginActivity('choosing photos or videos for a post');
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images', 'videos'],
         allowsMultipleSelection: true,
         selectionLimit: remaining,
         quality: 0.7,
       });
+      await endActivity();
       if (result.canceled || !result.assets?.length) return;
 
       const accepted: PendingAsset[] = [];
@@ -320,6 +323,7 @@ export function CreatePostSheet({ visible, onClose, onPosted }: Props) {
     }
     setIsPosting(true);
     setError(null);
+    await beginActivity(assets.length === 0 ? 'posting text' : `posting with ${assets.length} attachment${assets.length === 1 ? '' : 's'}`);
     try {
       if (assets.length === 0) {
         await api.post('/posts/create', { content, ...audienceFields(audience) });
@@ -360,6 +364,7 @@ export function CreatePostSheet({ visible, onClose, onPosted }: Props) {
       else if (!err?.response) setError('No connection. Your post is still here; try again when you are back online.');
       else setError(err.response.data?.message || 'Could not create the post. Please try again.');
     } finally {
+      await endActivity();
       setIsPosting(false);
     }
   };

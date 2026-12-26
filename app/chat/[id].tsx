@@ -2,6 +2,8 @@ import { useState, useCallback, useRef, useMemo, useEffect, useSyncExternalStore
 import { View, Text, FlatList, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, KeyboardAvoidingView, Alert, Share } from 'react-native';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { api } from '../../src/api/client';
+import * as ImagePicker from 'expo-image-picker';
+import * as DocumentPicker from 'expo-document-picker';
 import * as SecureStore from 'expo-secure-store';
 import Constants from 'expo-constants';
 import { io, Socket } from 'socket.io-client';
@@ -12,6 +14,12 @@ import { ReportSheet } from '../../src/components/ReportSheet';
 import { outbox } from '../../src/api/outbox';
 import { MessageActionSheet } from '../../src/components/MessageActionSheet';
 import { TypingDots } from '../../src/components/TypingDots';
+import { Avatar } from '../../src/components/Avatar';
+import { OptionSheet } from '../../src/components/OptionSheet';
+import { MediaBubble } from '../../src/components/MediaBubble';
+import { beginActivity, endActivity } from '../../src/utils/crashLog';
+import { checkAttachment, fromImageAsset, fromDocumentAsset, formatFileSize, fileKind, attachmentLabel, type Attachment } from '../../src/utils/chatMedia';
+import { profileName, type ListProfile } from '../../src/utils/chatList';
 import {
   STATUS_COLORS,
   statusOf,
@@ -44,6 +52,10 @@ export default function ChatDetailScreen() {
   const meName = useAuthStore((s) => s.user?.name);
   const meUsername = useAuthStore((s) => s.user?.username);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  // Who this chat is with: name, photo, my private nickname, and whether I blocked them (from /messages/:id/info).
+  const [info, setInfo] = useState<{ type: string | null; title: string | null; blockedByMe: boolean; participantProfiles: ListProfile[] } | null>(null);
+  const [attachment, setAttachment] = useState<Attachment | null>(null);
+  const [attachOpen, setAttachOpen] = useState(false);
   // Messages still waiting to be sent live in the shared outbox (src/api/outbox.ts), so they survive leaving this screen and
   // go out by themselves when the connection returns.
   const outboxState = useSyncExternalStore(outbox.subscribe, outbox.getSnapshot);
@@ -150,6 +162,11 @@ export default function ChatDetailScreen() {
         statusDot: { width: 8, height: 8, borderRadius: 4 },
         statusText: { fontSize: 11, color: colors.textMuted },
         editBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: Spacing.md, paddingVertical: Spacing.xs, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border },
+        blockedBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: Spacing.md, paddingVertical: Spacing.md, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border, gap: Spacing.md },
+        blockedText: { color: colors.textMuted, fontSize: 13, flex: 1 },
+        attachBar: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, paddingHorizontal: Spacing.md, paddingVertical: Spacing.sm, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border },
+        attachButton: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, marginRight: Spacing.sm, alignSelf: 'flex-end' },
+        attachButtonText: { color: colors.primary, fontSize: 24, lineHeight: 26, fontWeight: '600' },
         editBarText: { color: colors.textMuted, fontSize: 12, fontWeight: '700' },
         editBarCancel: { color: colors.primary, fontSize: 13, fontWeight: '700', paddingVertical: 4, paddingLeft: Spacing.md },
         bubbleMine: { backgroundColor: colors.primary, alignSelf: 'flex-end' },
@@ -249,8 +266,14 @@ export default function ChatDetailScreen() {
     if (!id) return;
     try {
       const res = await api.get(`/messages/${id}/info`);
-      const info = res.data?.data;
-      setConversationType(info?.type ?? null);
+      const data = res.data?.data;
+      setConversationType(data?.type ?? null);
+      setInfo({
+        type: data?.type ?? null,
+        title: data?.title ?? null,
+        blockedByMe: !!data?.blockedByMe,
+        participantProfiles: Array.isArray(data?.participantProfiles) ? data.participantProfiles : [],
+      });
     } catch {
       // Non-fatal: the chat itself still works via loadMessages independently.
     }
@@ -338,10 +361,11 @@ export default function ChatDetailScreen() {
 
   const handleSend = async () => {
     const text = draft.trim();
-    if (!text || isSending || !id) return;
+    if ((!text && !attachment) || isSending || !id) return;
     stopTyping();
 
     if (editingId) {
+      if (!text) return; // an edit needs words
       setIsSending(true);
       try {
         await api.patch(`/messages/${id}/messages/${editingId}`, { text });
@@ -358,7 +382,9 @@ export default function ChatDetailScreen() {
 
     // Goes into the shared outbox: it shows at once as "sending", and if the connection is down it waits and is sent by itself.
     setDraft('');
-    outbox.enqueue(id, text);
+    const file = attachment;
+    setAttachment(null);
+    outbox.enqueue(id, text, file ?? undefined);
   };
 
   const retryPending = (localId: string) => outbox.retry(localId);
@@ -388,7 +414,7 @@ export default function ChatDetailScreen() {
     setSheetMessage(null);
     if (!message) return;
     if (choice === 'share') {
-      Share.share({ message: message.text }).catch(() => {});
+      Share.share({ message: message.text || message.fileUrl || '' }).catch(() => {});
     } else if (choice === 'edit') {
       setEditingId(message._id);
       setDraft(message.text);
@@ -410,6 +436,73 @@ export default function ChatDetailScreen() {
   const cancelEdit = () => {
     setEditingId(null);
     setDraft('');
+  };
+
+  const profilesById = useMemo(() => {
+    const map: Record<string, ListProfile> = {};
+    (info?.participantProfiles ?? []).forEach((p) => {
+      map[p.id] = p;
+    });
+    return map;
+  }, [info]);
+  const other = conversationType === 'direct' ? info?.participantProfiles?.[0] : undefined;
+  const headerTitle = other ? profileName(other) || 'Chat' : info?.title || 'Conversation';
+  const headerSubtitle = other
+    ? [other.nickname ? other.name : null, other.username ? `@${other.username}` : null].filter(Boolean).join(' · ') || 'Messages'
+    : conversationType === 'course'
+      ? 'Course chat'
+      : conversationType === 'group'
+        ? 'Group chat'
+        : 'Messages';
+
+  const chooseAttachment = async (choice: string) => {
+    setAttachOpen(false);
+    setError(null);
+    try {
+      let picked: Attachment | null = null;
+      if (choice === 'library') {
+        await beginActivity('choosing a photo or video to send');
+        const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], allowsMultipleSelection: false, quality: 0.7 });
+        await endActivity();
+        if (!result.canceled && result.assets?.length) picked = fromImageAsset(result.assets[0]);
+      } else if (choice === 'camera') {
+        const permission = await ImagePicker.requestCameraPermissionsAsync();
+        if (!permission.granted) {
+          setError('Camera access is off. You can turn it on in your phone settings.');
+          return;
+        }
+        await beginActivity('taking a photo to send');
+        const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.7 });
+        await endActivity();
+        if (!result.canceled && result.assets?.length) picked = fromImageAsset(result.assets[0]);
+      } else if (choice === 'document') {
+        await beginActivity('choosing a document to send');
+        const result = await DocumentPicker.getDocumentAsync({
+          type: ['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+          multiple: false,
+          copyToCacheDirectory: true,
+        });
+        await endActivity();
+        if (!result.canceled && result.assets?.length) picked = fromDocumentAsset(result.assets[0]);
+      }
+      if (!picked) return;
+      const problem = checkAttachment(picked);
+      if (problem) setError(problem);
+      else setAttachment(picked);
+    } catch {
+      await endActivity();
+      setError('Could not open that. Please try again.');
+    }
+  };
+
+  const unblockOther = async () => {
+    if (!other) return;
+    try {
+      await api.delete(`/people/blocks/${other.id}`);
+      await loadConversationInfo();
+    } catch (err: any) {
+      setError(err?.response?.data?.message || 'Could not unblock. Please try again.');
+    }
   };
 
   const rows = useMemo(() => mergeMessages(messages, pending, currentUserId, justSent), [messages, pending, currentUserId, justSent]);
@@ -471,10 +564,21 @@ export default function ChatDetailScreen() {
           </View>
           </>
         ) : (
-          <View style={styles.chatHeaderText}>
-            <Text style={styles.chatHeaderTitle}>Conversation</Text>
-            <Text style={styles.chatHeaderSubtitle}>Messages</Text>
-          </View>
+          <TouchableOpacity
+            style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}
+            disabled={!other}
+            onPress={() => other && router.push(`/user/${other.id}` as any)}
+            accessibilityRole={other ? 'button' : undefined}
+            accessibilityLabel={other ? `${headerTitle}. Open profile` : headerTitle}
+          >
+            <View style={{ marginRight: 12 }} accessibilityElementsHidden>
+              <Avatar name={headerTitle} uri={other?.avatarUrl} size={42} />
+            </View>
+            <View style={styles.chatHeaderText}>
+              <Text style={styles.chatHeaderTitle} numberOfLines={1}>{headerTitle}</Text>
+              <Text style={styles.chatHeaderSubtitle} numberOfLines={1}>{headerSubtitle}</Text>
+            </View>
+          </TouchableOpacity>
         )}
         <CallButtons conversationId={typeof id === 'string' ? id : undefined} enabled={conversationType === 'direct'} />
       </View>
@@ -511,7 +615,8 @@ export default function ChatDetailScreen() {
             </Text>
           }
           renderItem={({ item, index }) => {
-            const label = senderLabel(item, currentUserId, { name: meName, username: meUsername });
+            const profile = profilesById[item.senderId];
+            const label = senderLabel(profile?.nickname ? { ...item, senderName: profile.nickname } : item, currentUserId, { name: meName, username: meUsername });
             const isMine = label.isMe;
             const status = isMine ? statusOf(item) : null;
             const chips = groupReactions(item.reactions, currentUserId);
@@ -530,10 +635,12 @@ export default function ChatDetailScreen() {
                     </Text>
                   ) : (
                     <TouchableOpacity
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
                       onPress={() => router.push(`/user/${item.senderId}` as any)}
                       accessibilityRole="link"
                       accessibilityLabel={`Open ${label.name}'s profile`}
                     >
+                      <Avatar name={label.name} uri={profile?.avatarUrl} size={20} />
                       <Text style={styles.senderName}>
                         {label.name}
                         {label.username ? <Text style={styles.senderUsername}>  @{label.username}</Text> : null}
@@ -553,7 +660,7 @@ export default function ChatDetailScreen() {
                     item.pending && { opacity: 0.7 },
                     { alignSelf: isMine ? 'flex-end' : 'flex-start' },
                   ]}
-                  accessibilityLabel={item.unsent ? `${label.name}: this message was unsent` : `${label.name}: ${item.text}`}
+                  accessibilityLabel={item.unsent ? `${label.name}: this message was unsent` : `${label.name}: ${item.fileUrl || item.localAttachment ? attachmentLabel(fileKind(item.fileType || item.localAttachment?.type)) + '. ' : ''}${item.text}`}
                   accessibilityHint={item.pending === 'failed' ? 'Tap to retry. Press and hold to discard.' : 'Press and hold for message options'}
                   accessibilityActions={item.pending ? undefined : [{ name: 'longpress', label: 'Message options' }]}
                   onAccessibilityAction={() => openMenu()}
@@ -562,7 +669,20 @@ export default function ChatDetailScreen() {
                     <Text style={styles.bubbleUnsentText}>This message was unsent</Text>
                   ) : (
                     <>
-                      <Text style={[styles.bubbleText, isMine && styles.bubbleTextMine]}>{item.text}</Text>
+                      {item.fileUrl || item.localAttachment ? (
+                        <MediaBubble
+                          fileUrl={item.fileUrl}
+                          fileName={item.fileName}
+                          fileType={item.fileType}
+                          fileSize={item.fileSize}
+                          local={item.localAttachment}
+                          sending={item.pending === 'sending'}
+                          onMine={isMine}
+                        />
+                      ) : null}
+                      {item.text ? (
+                        <Text style={[styles.bubbleText, isMine && styles.bubbleTextMine, (item.fileUrl || item.localAttachment) && { marginTop: 6 }]}>{item.text}</Text>
+                      ) : null}
                       {item.editedAt ? <Text style={[styles.editedText, isMine && styles.editedTextMine]}>edited</Text> : null}
                     </>
                   )}
@@ -633,10 +753,37 @@ export default function ChatDetailScreen() {
         </View>
       ) : null}
 
+      {info?.blockedByMe && other ? (
+        <View style={styles.blockedBar}>
+          <Text style={styles.blockedText}>You blocked {profileName(other)}. Unblock to send messages.</Text>
+          <TouchableOpacity onPress={unblockOther} accessibilityRole="button" accessibilityLabel={`Unblock ${profileName(other)}`}>
+            <Text style={styles.editBarCancel}>Unblock</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+      <>
+      {attachment ? (
+        <View style={styles.attachBar}>
+          <Text style={{ fontSize: 22 }}>{fileKind(attachment.type) === 'image' ? '🖼️' : fileKind(attachment.type) === 'video' ? '🎬' : '📄'}</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.editBarText} numberOfLines={1}>{attachment.name}</Text>
+            <Text style={styles.statusText}>{[attachmentLabel(fileKind(attachment.type)), formatFileSize(attachment.size)].filter(Boolean).join(' · ')}</Text>
+          </View>
+          <TouchableOpacity onPress={() => setAttachment(null)} accessibilityRole="button" accessibilityLabel="Remove attachment">
+            <Text style={styles.editBarCancel}>✕</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
       <View style={styles.composer}>
+        {!editingId ? (
+          <TouchableOpacity style={styles.attachButton} onPress={() => setAttachOpen(true)} accessibilityRole="button" accessibilityLabel="Attach a photo, video or document">
+            <Text style={styles.attachButtonText}>+</Text>
+          </TouchableOpacity>
+        ) : null}
         <TextInput
           style={styles.input}
-          placeholder={editingId ? 'Edit your message' : 'Type a message'}
+          placeholder={editingId ? 'Edit your message' : attachment ? 'Add a caption' : 'Type a message'}
           placeholderTextColor={colors.textMuted}
           value={draft}
           onChangeText={handleDraftChange}
@@ -644,16 +791,31 @@ export default function ChatDetailScreen() {
           accessibilityLabel="Message"
         />
         <TouchableOpacity
-          style={[styles.sendButton, (!draft.trim() || isSending) && styles.sendButtonDisabled]}
+          style={[styles.sendButton, ((!draft.trim() && !attachment) || isSending) && styles.sendButtonDisabled]}
           onPress={handleSend}
-          disabled={!draft.trim() || isSending}
+          disabled={(!draft.trim() && !attachment) || isSending}
           accessibilityRole="button"
           accessibilityLabel="Send"
-          accessibilityState={{ disabled: !draft.trim() || isSending, busy: isSending }}
+          accessibilityState={{ disabled: (!draft.trim() && !attachment) || isSending, busy: isSending }}
         >
           {isSending ? <ActivityIndicator size="small" color={colors.white} /> : <Text style={styles.sendButtonText}>{editingId ? 'Save' : 'Send'}</Text>}
         </TouchableOpacity>
       </View>
+      </>
+      )}
+
+      <OptionSheet
+        visible={attachOpen}
+        title="Send a file"
+        subtitle="Photos and videos up to 25 MB, PDF or Word documents"
+        options={[
+          { id: 'library', label: 'Photo or video' },
+          { id: 'camera', label: 'Take a photo' },
+          { id: 'document', label: 'Document (PDF or Word)' },
+        ]}
+        onChoose={chooseAttachment}
+        onClose={() => setAttachOpen(false)}
+      />
     </KeyboardAvoidingView>
   );
 }

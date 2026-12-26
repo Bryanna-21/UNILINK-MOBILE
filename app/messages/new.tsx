@@ -6,6 +6,7 @@ import { useAuthStore } from '../../src/store/authStore';
 import { StatusBanner } from '../../src/components/StatusBanner';
 import { useColors, Radius, Spacing } from '../../src/constants/theme';
 import KeyboardSafe from '../../src/components/KeyboardSafe';
+import { Avatar } from '../../src/components/Avatar';
 
 interface Course {
   _id: string;
@@ -18,6 +19,7 @@ interface Student {
   _id: string;
   name: string;
   role: string;
+  avatarUrl?: string | null;
 }
 
 export default function NewConversationScreen() {
@@ -156,6 +158,7 @@ export default function NewConversationScreen() {
           justifyContent: 'center',
           alignItems: 'center',
         },
+        avatarWrap: { marginRight: Spacing.md },
         avatarText: { color: colors.white, fontWeight: '700', fontSize: 13 },
         suggestionLabel: {
           fontSize: 13,
@@ -265,8 +268,8 @@ export default function NewConversationScreen() {
           accessibilityLabel={'Message ' + p.name}
           accessibilityState={{ disabled: isStarting }}
         >
-          <View style={styles.avatar} accessibilityElementsHidden importantForAccessibility="no">
-            <Text style={styles.avatarText}>{(p.name || '?').charAt(0).toUpperCase()}</Text>
+          <View style={styles.avatarWrap} accessibilityElementsHidden importantForAccessibility="no">
+            <Avatar name={p.name} uri={p.avatarUrl} size={40} />
           </View>
           <Text style={styles.rowTitle}>{p.name}</Text>
           {p.username ? <Text style={styles.rowSubtitle}>@{p.username}</Text> : null}
@@ -340,13 +343,11 @@ export default function NewConversationScreen() {
                     accessibilityState={{ disabled: isStarting }}
                   >
                     <View
-                      style={styles.avatar}
+                      style={styles.avatarWrap}
                       accessibilityElementsHidden
                       importantForAccessibility="no"
                     >
-                      <Text style={styles.avatarText}>
-                        {(person.name || '?').charAt(0).toUpperCase()}
-                      </Text>
+                      <Avatar name={person.name} uri={person.avatarUrl} size={40} />
                     </View>
 
                     <View style={{ flex: 1 }}>
@@ -395,8 +396,8 @@ export default function NewConversationScreen() {
                 accessibilityLabel={`Message ${item.name}`}
                 accessibilityState={{ disabled: isStarting }}
               >
-                <View style={styles.avatar} accessibilityElementsHidden importantForAccessibility="no">
-                  <Text style={styles.avatarText}>{item.name.charAt(0).toUpperCase()}</Text>
+                <View style={styles.avatarWrap} accessibilityElementsHidden importantForAccessibility="no">
+                  <Avatar name={item.name} uri={item.avatarUrl} size={40} />
                 </View>
                 <Text style={styles.rowTitle}>{item.name}</Text>
                 <Text style={styles.rowSubtitle}>{item.role}</Text>
@@ -452,8 +453,8 @@ export default function NewConversationScreen() {
                 accessibilityLabel={`Message ${item.name}`}
                 accessibilityState={{ disabled: isStarting }}
               >
-                <View style={styles.avatar} accessibilityElementsHidden importantForAccessibility="no">
-                  <Text style={styles.avatarText}>{item.name.charAt(0).toUpperCase()}</Text>
+                <View style={styles.avatarWrap} accessibilityElementsHidden importantForAccessibility="no">
+                  <Avatar name={item.name} uri={item.avatarUrl} size={40} />
                 </View>
                 <Text style={styles.rowTitle}>{item.name}</Text>
               </TouchableOpacity>

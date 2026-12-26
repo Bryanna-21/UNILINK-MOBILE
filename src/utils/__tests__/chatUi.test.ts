@@ -127,3 +127,11 @@ test('messages the server accepted but the chat has not loaded yet bridge the ga
   assert.deepEqual(merged.map((m) => m._id), ['s1', 's2', 'local-9']);
   assert.equal(merged[2].autoRetry, true);
 });
+
+test('a photo or document still on this phone is carried into the message list', () => {
+  const file = { uri: 'file:///a/pic.jpg', name: 'pic.jpg', type: 'image/jpeg', size: 10 };
+  const merged = mergeMessages([], [{ localId: 'local-1', text: 'caption', status: 'sending', createdAt: 't', attachment: file }], 'me');
+  assert.deepEqual(merged[0].localAttachment, file);
+  assert.equal(merged[0].text, 'caption');
+  assert.equal(merged[0].pending, 'sending');
+});
