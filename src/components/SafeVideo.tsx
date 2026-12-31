@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AppState, Platform, Text, TouchableOpacity, View } from 'react-native';
+import { AppState, Platform, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { videoBox } from '../utils/videoLayout';
 import { useFocusEffect } from 'expo-router';
 import { useVideoPlayer, VideoView } from 'expo-video';
 
@@ -65,9 +66,18 @@ function PlayingVideo({ uri, style, loop, cover, controls }: { uri: string; styl
   );
 }
 
-export function FeedVideo({ uri, height }: { uri: string; height: number }) {
+// `aspectRatio` is the video's width divided by its height, recorded by the server when it was uploaded. With it the box follows
+// the video (portrait ones are tall, wide ones are wide, never more than 70% of the screen). Without it (older posts) the box
+// keeps its fixed `height`.
+export function FeedVideo({ uri, height, aspectRatio }: { uri: string; height: number; aspectRatio?: number | null }) {
+  const { height: screenHeight } = useWindowDimensions();
+  const shape = videoBox(aspectRatio, height, screenHeight);
   const [started, setStarted] = useState(false);
-  const box = { width: '100%' as const, height, borderRadius: 8, backgroundColor: '#111111' };
+  const look = { width: '100%' as const, borderRadius: 8, backgroundColor: '#111111' };
+  const box =
+    shape.kind === 'shaped'
+      ? { ...look, aspectRatio: shape.aspectRatio, maxHeight: shape.maxHeight }
+      : { ...look, height: shape.height };
 
   if (!started) {
     return (

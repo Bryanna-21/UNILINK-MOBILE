@@ -21,6 +21,8 @@ import DocumentViewer from '../../src/components/DocumentViewer';
 import PostMenu from '../../src/components/PostMenu';
 import { audienceBadge } from '../../src/utils/audience';
 import { FeedVideo } from '../../src/components/SafeVideo';
+import { aspectFromSize } from '../../src/utils/videoLayout';
+import { resizedImageUrl } from '../../src/utils/chatMedia';
 
 // STATUS: REAL — GET /api/posts/:id for the post itself and GET/POST /api/posts/:id/comments for
 // the comments, both on the live backend.
@@ -38,6 +40,8 @@ interface PostMedia {
   type: 'image' | 'video' | 'document';
   publicId?: string;
   originalName?: string | null;
+  width?: number | null;
+  height?: number | null;
 }
 
 interface PostDetail {
@@ -86,7 +90,7 @@ function PostMediaList({ media, postId }: { media: PostMedia[]; postId?: string 
     <View style={{ gap: Spacing.sm, marginTop: Spacing.sm }}>
       {media.map((m, i) => {
         if (m.type === 'video') {
-          return <FeedVideo key={`${m.url}-${i}`} uri={m.url} height={MEDIA_HEIGHT} />;
+          return <FeedVideo key={`${m.url}-${i}`} uri={m.url} height={MEDIA_HEIGHT} aspectRatio={aspectFromSize(m.width, m.height)} />;
         }
         if (m.type === 'document') {
           return <DocumentViewer key={`${m.url}-${i}`} media={m as any} postId={postId} />;
@@ -94,7 +98,7 @@ function PostMediaList({ media, postId }: { media: PostMedia[]; postId?: string 
         return (
           <Image
             key={`${m.url}-${i}`}
-            source={{ uri: m.url }}
+            source={{ uri: resizedImageUrl(m.url, 1600) }}
             style={{ width: '100%', height: MEDIA_HEIGHT, borderRadius: Radius.sm, backgroundColor: colors.border }}
             resizeMode="cover"
             accessibilityLabel="Photo in this post"

@@ -15,6 +15,7 @@ import {
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { beginActivity, endActivity } from '../utils/crashLog';
+import { progressPercent, buttonLabel, uploadNote } from '../utils/uploadProgress';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '../api/client';
 import { useColors, Radius, Spacing } from '../constants/theme';
@@ -57,6 +58,7 @@ export function CreatePostSheet({ visible, onClose, onPosted }: Props) {
   const [text, setText] = useState('');
   const [assets, setAssets] = useState<PendingAsset[]>([]);
   const [isPosting, setIsPosting] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null); // percent of the upload sent so far
   const [error, setError] = useState<string | null>(null);
   // Who the post is for. A new post is for the author's university until they choose otherwise.
   const [audience, setAudience] = useState<AudienceValue>(DEFAULT_AUDIENCE);
@@ -349,6 +351,7 @@ export function CreatePostSheet({ visible, onClose, onPosted }: Props) {
         // boundary automatically.
         await api.post('/posts/create', formData, {
           timeout: UPLOAD_TIMEOUT_MS,
+          onUploadProgress: (event) => setProgress(progressPercent(event.loaded, event.total)),
         });
       }
       setText('');
@@ -365,6 +368,7 @@ export function CreatePostSheet({ visible, onClose, onPosted }: Props) {
       else setError(err.response.data?.message || 'Could not create the post. Please try again.');
     } finally {
       await endActivity();
+      setProgress(null);
       setIsPosting(false);
     }
   };
@@ -512,10 +516,10 @@ export function CreatePostSheet({ visible, onClose, onPosted }: Props) {
                 accessibilityLabel="Post"
                 accessibilityState={{ disabled: !canPost, busy: isPosting }}
               >
-                {isPosting ? <ActivityIndicator color={colors.white} /> : <Text style={styles.postButtonText}>Post</Text>}
+                {isPosting ? (buttonLabel(progress) ? <Text style={styles.postButtonText}>{buttonLabel(progress)}</Text> : <ActivityIndicator color={colors.white} />) : <Text style={styles.postButtonText}>Post</Text>}
               </TouchableOpacity>
               {isPosting && assets.length > 0 ? (
-                <Text style={styles.uploadingNote}>Uploading. Attachments can take a minute on a slow connection.</Text>
+                <Text style={styles.uploadingNote}>{uploadNote(progress)}</Text>
               ) : null}
 
               {hasDraft && !isPosting ? (

@@ -20,6 +20,8 @@ import { FeedVideo, ReelVideo } from '../../src/components/SafeVideo';
 import { api } from '../../src/api/client';
 import { Avatar } from '../../src/components/Avatar';
 import { CreatePostSheet } from '../../src/components/CreatePostSheet';
+import { aspectFromSize } from '../../src/utils/videoLayout';
+import { resizedImageUrl } from '../../src/utils/chatMedia';
 import CommentsSheet from '../../src/components/CommentsSheet';
 import DocumentViewer from '../../src/components/DocumentViewer';
 import { audienceBadge, canReshare } from '../../src/utils/audience';
@@ -118,6 +120,8 @@ interface PostMedia {
   type: 'image' | 'video' | 'document';
   publicId: string;
   originalName?: string | null;
+  width?: number | null;
+  height?: number | null;
 }
 
 interface Post {
@@ -149,8 +153,8 @@ function timeAgo(iso: string): string {
   return new Date(iso).toLocaleDateString();
 }
 
-function InlineVideo({ uri, height }: { uri: string; height: number }) {
-  return <FeedVideo uri={uri} height={height} />;
+function InlineVideo({ uri, height, aspectRatio }: { uri: string; height: number; aspectRatio?: number | null }) {
+  return <FeedVideo uri={uri} height={height} aspectRatio={aspectRatio} />;
 }
 
 // One attachment shows as before; several become a swipeable strip with a "2/4" counter,
@@ -182,7 +186,7 @@ function MediaStrip({ media, postId }: { media: PostMedia[]; postId?: string }) 
     if (m.type === 'video') {
       return (
         <View style={{ width: w }}>
-          <InlineVideo uri={m.url} height={HEIGHT} />
+          <InlineVideo uri={m.url} height={HEIGHT} aspectRatio={aspectFromSize(m.width, m.height)} />
         </View>
       );
     }
@@ -198,7 +202,7 @@ function MediaStrip({ media, postId }: { media: PostMedia[]; postId?: string }) 
 
     return (
       <Image
-        source={{ uri: m.url }}
+        source={{ uri: resizedImageUrl(m.url, 1080) }}
         style={[itemStyle, { width: w }]}
         resizeMode="cover"
         accessibilityElementsHidden

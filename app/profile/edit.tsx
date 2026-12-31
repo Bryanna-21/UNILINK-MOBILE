@@ -102,14 +102,14 @@ export default function EditProfileScreen() {
           right: 0,
           backgroundColor: colors.primary,
           borderRadius: Radius.full,
-          width: 28,
-          height: 28,
+          width: 34,
+          height: 34,
           justifyContent: 'center',
           alignItems: 'center',
           borderWidth: 2,
           borderColor: colors.background,
         },
-        avatarEditIcon: { fontSize: 13 },
+        avatarEditIcon: { fontSize: 16 },
         form: { paddingHorizontal: Spacing.lg, marginTop: Spacing.lg },
         label: { fontSize: 13, fontWeight: '700', color: colors.text, marginBottom: Spacing.xs },
         input: {
@@ -274,7 +274,7 @@ export default function EditProfileScreen() {
               )}
             </View>
             <View style={styles.avatarEditBadge} accessibilityElementsHidden importantForAccessibility="no">
-              <Text style={styles.avatarEditIcon}>✏️</Text>
+              <Text style={styles.avatarEditIcon}>🖊️</Text>
             </View>
           </TouchableOpacity>
         </View>
