@@ -28,7 +28,7 @@ export default function AcademicsScreen() {
   const colors = useColors();
   const [activeSection, setActiveSection] = useState<'academics' | 'campusHub'>('academics');
   const user = useAuthStore((s) => s.user);
-  const isOnline = useNetworkStatus();
+  const { isOffline } = useNetworkStatus();
 
   const [courses, setCourses] = useState<Course[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -365,7 +365,7 @@ export default function AcademicsScreen() {
           </View>
         ) : (
           <>
-        {!isOnline && courses.length > 0 ? (
+        {isOffline && courses.length > 0 ? (
           <Text style={styles.offlineText}>
             Showing your saved courses. Pull down to refresh when you're online.
           </Text>

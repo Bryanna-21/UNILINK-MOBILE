@@ -10,6 +10,7 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Platform,
+  Linking,
 } from 'react-native';
 import { Link, router } from 'expo-router';
 import { useAuthStore } from '../../src/store/authStore';
@@ -39,6 +40,7 @@ export default function RegisterScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [agreed, setAgreed] = useState(false);
   const [universities, setUniversities] = useState<University[]>([]);
   const [universityId, setUniversityId] = useState('');
   const [universityName, setUniversityName] = useState('');
@@ -283,7 +285,7 @@ export default function RegisterScreen() {
   );
 
   const handleRegister = async () => {
-    if (!name.trim() || !email.trim() || !password || !confirmPassword || !universityId) return;
+    if (!name.trim() || !email.trim() || !password || !confirmPassword || !universityId || !agreed) return;
     const result = await register({
       name: name.trim(),
       email: email.trim(),
@@ -478,10 +480,22 @@ export default function RegisterScreen() {
             </Text>
           ) : null}
 
+          <TouchableOpacity style={styles.linkButton} onPress={() => setAgreed(!agreed)} accessibilityRole="checkbox" accessibilityState={{ checked: agreed }}>
+            <Text style={styles.linkText}>
+              {agreed ? '☑' : '☐'} I am 18 or older (or have a guardian's consent), I agree to the Terms and have read the Privacy Notice.
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity accessibilityRole="link" onPress={() => Linking.openURL('https://unilink-frontend.bryannamanu.workers.dev/terms')}>
+            <Text style={styles.linkTextBold}>Read the Terms</Text>
+          </TouchableOpacity>
+          <TouchableOpacity accessibilityRole="link" onPress={() => Linking.openURL('https://unilink-frontend.bryannamanu.workers.dev/privacy')}>
+            <Text style={styles.linkTextBold}>Read the Privacy Notice</Text>
+          </TouchableOpacity>
+
           <TouchableOpacity
-            style={[styles.button, (isLoading || !universityId) && styles.buttonDisabled]}
+            style={[styles.button, (isLoading || !universityId || !agreed) && styles.buttonDisabled]}
             onPress={handleRegister}
-            disabled={isLoading || !universityId}
+            disabled={isLoading || !universityId || !agreed}
             accessibilityRole="button"
             accessibilityLabel="Sign up"
             accessibilityState={{ disabled: isLoading || !universityId, busy: isLoading }}
