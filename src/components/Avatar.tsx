@@ -23,14 +23,14 @@ function colorFor(name?: string): string {
 
 export function Avatar({ name, uri, size = 40 }: { name?: string; uri?: string | null; size?: number }) {
   const colors = useColors();
-  const [failed, setFailed] = useState(false);
+  const [failedUri, setFailedUri] = useState<string | null>(null);
   const radius = size / 2;
 
-  if (uri && !failed) {
+  if (uri && failedUri !== uri) {
     return (
       <Image
         source={{ uri }}
-        onError={() => setFailed(true)}
+        onError={() => setFailedUri(uri)}
         style={{ width: size, height: size, borderRadius: radius, backgroundColor: colors.border }}
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"

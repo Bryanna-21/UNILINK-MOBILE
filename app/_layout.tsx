@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppState, View, ActivityIndicator, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import * as Updates from 'expo-updates';
 import { useAuthStore } from '../src/store/authStore';
+import { api as profileApi } from '../src/api/client';
 import { useThemeStore } from '../src/store/themeStore';
 import { useColors, Radius, Spacing } from '../src/constants/theme';
 import { initI18n } from '../src/i18n';
@@ -244,6 +245,15 @@ export default function RootLayout() {
   const pendingBiometricUnlock = useAuthStore((s) => s.pendingBiometricUnlock);
   const userId = useAuthStore((s) => s.user?.id);
   const hydrateTheme = useThemeStore((s) => s.hydrate);
+
+  useEffect(() => {
+    if (!userId) return;
+    profileApi.get('/auth/me').then((res) => {
+      const fresh = res.data?.user;
+      const { user, setUser } = useAuthStore.getState();
+      if (fresh && user && user.id === userId) setUser({ ...user, ...fresh, id: userId });
+    }).catch(() => {});
+  }, [userId]);
   const isThemeHydrated = useThemeStore((s) => s.isHydrated);
   const themeMode = useThemeStore((s) => s.mode);
   const colors = useColors();
