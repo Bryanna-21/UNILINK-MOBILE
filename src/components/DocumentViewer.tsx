@@ -223,7 +223,7 @@ export default function DocumentViewer({ media: given, postId }: { media: Docume
                   accessibilityLabel={`Page ${item.page} of ${expected}. Tap to read full screen`}
                 >
                   <Image
-                    source={{ uri: item.url }}
+                    source={{ uri: item.url.replace('/upload/', '/upload/w_1080,c_limit,q_auto/') }} resizeMethod="resize"
                     style={{ width, height }}
                     resizeMode="contain"
                     onLoad={(e) => {
@@ -304,7 +304,7 @@ export default function DocumentViewer({ media: given, postId }: { media: Docume
                 showsVerticalScrollIndicator={false}
                 showsHorizontalScrollIndicator={false}
               >
-                <Image source={{ uri: item.url }} style={{ width: window.width, height: fullHeight }} resizeMode="contain" />
+                <Image source={{ uri: item.url.replace('/upload/', '/upload/w_1080,c_limit,q_auto/') }} resizeMethod="resize" style={{ width: window.width, height: fullHeight }} resizeMode="contain" />
               </ScrollView>
             )}
           />

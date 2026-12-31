@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Image, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useAuthStore } from '../../src/store/authStore';
+import { postThumb } from '../../src/utils/postThumb';
 import { api } from '../../src/api/client';
 import { useColors, Radius, Spacing } from '../../src/constants/theme';
 import { LoadingSkeletonGrid } from '../../src/components/LoadingSkeleton';
@@ -542,7 +543,7 @@ export default function ProfileScreen() {
         {loading || tabLoading ? <LoadingSkeletonGrid rows={3} columns={3} /> : activeTab === 'posts' && postsError && posts.length === 0 ? <View style={styles.center}><Text style={styles.error}>{postsError}</Text><TouchableOpacity onPress={() => loadBasic()} accessibilityRole="button" accessibilityLabel="Try loading posts again"><Text style={{ color: colors.primary, fontWeight: '700', marginTop: 8 }}>Try again</Text></TouchableOpacity></View> : tabError ? <Text style={styles.error}>{tabError}</Text> : items.length === 0 ? <View style={styles.center}><Text style={styles.muted}>{activeTab === 'posts' ? 'No posts yet.' : activeTab === 'reels' ? 'No videos yet.' : activeTab === 'reshared' ? 'No reshares yet.' : 'No liked posts yet.'}</Text></View> : (
           <View style={styles.grid}>
             {items.map((post) => {
-              const image = post.media?.find((m) => m.type === 'image')?.url;
+              const image = postThumb(post.media);
               const video = post.media?.some((m) => m.type === 'video');
               const isDocument = post.media?.some((m) => m.type === 'document');
 
@@ -564,7 +565,7 @@ export default function ProfileScreen() {
                       <>
                         <Text style={styles.tileType}>{isDocument ? 'Document' : video ? 'Video' : post.title ? 'Post' : 'Text'}</Text>
                         <Text numberOfLines={5} style={styles.tileText}>
-                          {post.title || post.content || 'Post'}
+                          {post.title || post.content || (post.media?.[0] as any)?.originalName || 'Post'}
                         </Text>
                       </>
                     )}
