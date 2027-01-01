@@ -13,6 +13,7 @@ import {
   ScrollView,
   Linking,
   Dimensions,
+  Share,
 } from 'react-native';
 import { useFocusEffect, router } from 'expo-router';
 import Svg, { Path, Circle } from 'react-native-svg';
@@ -581,6 +582,17 @@ export default function CampusScreen() {
 
   // Real toggle with an optimistic update, reconciled with the server's answer so two rapid
   // taps can't drift the count.
+  const handleShare = async (postId: string) => {
+    try {
+      const res = await api.post(`/share/posts/${postId}`);
+      const { token, joined } = res.data.data;
+      await Share.share({ message: `https://unilink-frontend.bryannamanu.workers.dev/s/${token}` });
+      if (joined) Alert.alert('Shared pages', `${joined} joined from this page.`);
+    } catch (e: any) {
+      Alert.alert('Could not share', e?.response?.data?.message ?? 'Please try again.');
+    }
+  };
+
   const handleLike = async (postId: string) => {
     const post = posts.find((p) => p._id === postId);
     const wasLiked = post?.liked ?? false;
@@ -765,6 +777,11 @@ export default function CampusScreen() {
                         {item.liked ? '❤️' : '🤍'} {item.likes}
                       </Text>
                     </TouchableOpacity>
+                    {item.userId === currentUserId && (
+                      <TouchableOpacity style={styles.postAction} onPress={() => handleShare(item._id)} accessibilityRole="button" accessibilityLabel="Share outside UniLink">
+                        <Text style={styles.likeButton}>🔗 Share</Text>
+                      </TouchableOpacity>
+                    )}
 
                     <TouchableOpacity
                       style={styles.postAction}
@@ -919,6 +936,11 @@ export default function CampusScreen() {
                         {item.likes}
                       </Text>
                     </TouchableOpacity>
+                    {item.userId === currentUserId && (
+                      <TouchableOpacity style={styles.postAction} onPress={() => handleShare(item._id)} accessibilityRole="button" accessibilityLabel="Share outside UniLink">
+                        <Text style={styles.likeButton}>🔗 Share</Text>
+                      </TouchableOpacity>
+                    )}
 
                     <TouchableOpacity
                       style={styles.reelAction}

@@ -326,9 +326,12 @@ export default function EditProfileScreen() {
             placeholderTextColor={colors.textMuted}
             value={bio}
             onChangeText={setBio}
+            maxLength={500}
             multiline
             editable={!loading}
           />
+
+          <Text style={{ color: colors.textMuted, textAlign: 'right' }}>{bio.length}/500</Text>
 
           {error ? <Text style={styles.error}>{error}</Text> : null}
           {successMessage ? <Text style={styles.success}>{successMessage}</Text> : null}
