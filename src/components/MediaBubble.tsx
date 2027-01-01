@@ -1,3 +1,4 @@
+import { SaveButton } from './SaveButton';
 import { useMemo, useState } from 'react';
 import { View, Text, Image, TouchableOpacity, Modal, ActivityIndicator, Linking, StyleSheet } from 'react-native';
 import { useColors, Radius, Spacing } from '../constants/theme';
@@ -65,6 +66,7 @@ export function MediaBubble({ fileUrl, fileName, fileType, fileSize, local, send
         <Modal visible={viewing} transparent={false} animationType="fade" onRequestClose={() => setViewing(false)}>
           <View style={styles.viewer}>
             <Image source={{ uri: local && !fileUrl ? local.uri : resizedImageUrl(fileUrl, 1600) }} style={styles.viewerImage} resizeMode="contain" />
+            {fileUrl ? <SaveButton url={fileUrl} name={fileName} color="#fff" /> : null}
             <TouchableOpacity style={styles.close} onPress={() => setViewing(false)} accessibilityRole="button" accessibilityLabel="Close photo">
               <Text style={styles.closeText}>✕</Text>
             </TouchableOpacity>
@@ -78,6 +80,7 @@ export function MediaBubble({ fileUrl, fileName, fileType, fileSize, local, send
     return (
       <View style={{ width: WIDTH }}>
         <FeedVideo uri={fileUrl} height={WIDTH * 0.75} />
+        <SaveButton url={fileUrl} name={fileName} color={onMine ? '#fff' : undefined} />
       </View>
     );
   }
@@ -86,6 +89,7 @@ export function MediaBubble({ fileUrl, fileName, fileType, fileSize, local, send
   const icon = kind === 'video' ? '🎬' : '📄';
   const canOpen = !!fileUrl && !sending;
   return (
+    <View>
     <TouchableOpacity
       style={styles.card}
       disabled={!canOpen}
@@ -100,5 +104,7 @@ export function MediaBubble({ fileUrl, fileName, fileType, fileSize, local, send
       </View>
       {sending ? <ActivityIndicator color={onMine ? '#fff' : colors.primary} /> : null}
     </TouchableOpacity>
+    {canOpen && fileUrl ? <SaveButton url={fileUrl} name={name} color={onMine ? '#fff' : undefined} /> : null}
+    </View>
   );
 }

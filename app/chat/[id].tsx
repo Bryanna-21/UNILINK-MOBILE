@@ -591,7 +591,9 @@ export default function ChatDetailScreen() {
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
       {isLoading ? (
-        <ActivityIndicator style={{ marginTop: Spacing.xl }} color={colors.primary} />
+        <View style={{ flex: 1 }}>
+          <ActivityIndicator style={{ marginTop: Spacing.xl }} color={colors.primary} />
+        </View>
       ) : (
         <FlatList
           data={rows}
