@@ -89,7 +89,16 @@ export default function EmergencyScreen() {
       const extra = textedAny
         ? ' Your trusted contacts were also alerted.'
         : ' No trusted contact was texted. Add contacts under "Trusted contacts".';
-      Alert.alert('SOS sent', 'Campus security has been alerted.' + extra);
+      const missed = (Array.isArray(notified) ? notified : []).filter((n: any) => n?.smsStatus !== 'sent');
+      const numbers = missed.map((n: any) => String(n.phone).replace(/[^+\d]/g, '')).join(',');
+      const text = encodeURIComponent(`SOS: I need help.${sosPlace.trim() ? ` I am near ${sosPlace.trim()}.` : ''}`);
+      Alert.alert(
+        'SOS sent',
+        'Campus security has been alerted.' + extra,
+        missed.length
+          ? [{ text: 'Text them from my phone', onPress: () => Linking.openURL(`sms:${numbers}?body=${text}`) }, { text: 'Close' }]
+          : undefined
+      );
     } catch (err: any) {
       Alert.alert(
         'SOS could not be sent',
