@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AppState, Platform, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { AppState, Platform, Pressable, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { videoBox } from '../utils/videoLayout';
 import { useFocusEffect } from 'expo-router';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -33,16 +33,18 @@ function useIsPlayable() {
 
 const surfaceType = Platform.OS === 'android' ? ('textureView' as const) : undefined;
 
-function PlayingVideo({ uri, style, loop, cover, controls }: { uri: string; style: any; loop: boolean; cover: boolean; controls: boolean }) {
+// Tap anywhere on the video to pause or resume.
+function PlayingVideo({ uri, style, loop, cover }: { uri: string; style: any; loop: boolean; cover: boolean }) {
+  const [paused, setPaused] = useState(false);
   const playable = useIsPlayable();
   const player = useVideoPlayer(uri, (p) => {
     p.loop = loop;
   });
 
   useEffect(() => {
-    if (playable) player.play();
+    if (playable && !paused) player.play();
     else player.pause();
-  }, [playable, player]);
+  }, [playable, paused, player]);
 
   useEffect(() => {
     return () => {
@@ -55,14 +57,23 @@ function PlayingVideo({ uri, style, loop, cover, controls }: { uri: string; styl
   }, [player]);
 
   return (
-    <VideoView
-      player={player}
-      style={style}
-      contentFit={cover ? 'cover' : 'contain'}
-      nativeControls={controls}
-      fullscreenOptions={controls ? { enable: true } : undefined}
-      surfaceType={surfaceType}
-    />
+    <View style={[style, { overflow: 'hidden' }]}>
+      <VideoView
+        player={player}
+        style={{ width: '100%', height: '100%' }}
+        contentFit={cover ? 'cover' : 'contain'}
+        nativeControls={false}
+        surfaceType={surfaceType}
+      />
+      <Pressable
+        style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center' }}
+        onPress={() => setPaused((p) => !p)}
+        accessibilityRole="button"
+        accessibilityLabel={paused ? 'Play video' : 'Pause video'}
+      >
+        {paused ? <Text style={{ fontSize: 64, color: 'rgba(255,255,255,0.85)' }}>▶</Text> : null}
+      </Pressable>
+    </View>
   );
 }
 
@@ -93,11 +104,11 @@ export function FeedVideo({ uri, height, aspectRatio }: { uri: string; height: n
       </TouchableOpacity>
     );
   }
-  return <PlayingVideo uri={uri} style={box} loop={false} cover={false} controls />;
+  return <PlayingVideo uri={uri} style={box} loop={false} cover={false} />;
 }
 
 export function ReelVideo({ uri, active, style }: { uri: string; active: boolean; style: any }) {
   if (!active) return <View style={[style, { backgroundColor: '#000000' }]} />;
   // contain, not cover: the whole video is always visible (cover cropped it and ran past the screen)
-  return <PlayingVideo uri={uri} style={style} loop cover={false} controls={false} />;
+  return <PlayingVideo uri={uri} style={style} loop cover={false} />;
 }
