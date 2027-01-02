@@ -116,6 +116,13 @@ export async function registerForPushNotifications(): Promise<void> {
         enableVibrate: true,
         lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
       });
+      await Notifications.setNotificationChannelAsync('messages', {
+        name: 'Messages',
+        importance: Notifications.AndroidImportance.HIGH,
+        sound: 'default',
+        lightColor: '#FF6B4A',
+        vibrationPattern: [0, 200, 150, 200],
+      });
       await Notifications.setNotificationChannelAsync('default', {
         name: 'default',
         importance: Notifications.AndroidImportance.DEFAULT,

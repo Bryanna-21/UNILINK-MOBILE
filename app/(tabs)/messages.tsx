@@ -48,6 +48,7 @@ interface Conversation {
   participantIds: string[];
   title?: string;
   unreadCount?: number;
+  isRequest?: boolean;
   lastMessageAt: string;
   lastMessage?: {
     senderId: string;
@@ -73,6 +74,7 @@ export default function MessagesScreen() {
   const [participantRoles, setParticipantRoles] = useState<Record<string, UserRole>>({});
   const [participantAvatars, setParticipantAvatars] = useState<Record<string, string | null>>({});
   const [participantNicknames, setParticipantNicknames] = useState<Record<string, string>>({});
+  const [showRequests, setShowRequests] = useState(false);
   const [menuFor, setMenuFor] = useState<Conversation | null>(null);
   const [nicknameFor, setNicknameFor] = useState<{ userId: string; name: string; current: string } | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -253,10 +255,10 @@ export default function MessagesScreen() {
           textTransform: 'uppercase',
         },
         unreadBadge: {
-          minWidth: 18,
-          height: 18,
-          paddingHorizontal: 4,
-          borderRadius: 9,
+          minWidth: 22,
+          height: 22,
+          paddingHorizontal: 6,
+          borderRadius: 11,
           backgroundColor: colors.danger,
           justifyContent: 'center',
           alignItems: 'center',
@@ -797,11 +799,9 @@ export default function MessagesScreen() {
         list = conversations.filter((c) => c.type !== 'self');
     }
 
-    // Pinned first, while preserving the existing conversation order
-    // within the pinned and unpinned groups.
-    return [...list].sort(
-      (a, b) => Number(!!b.isPinned) - Number(!!a.isPinned)
-    );
+    // Pinned first, then whichever has the newest message.
+    const latest = (c: Conversation) => new Date(c.lastMessage?.createdAt ?? c.lastMessageAt).getTime();
+    return [...list].sort((a, b) => Number(!!b.isPinned) - Number(!!a.isPinned) || latest(b) - latest(a));
   }, [activeTab, conversations, participantRoles, getOtherParticipantId]);
 
   const formatTime = (iso: string) => {
@@ -890,8 +890,19 @@ export default function MessagesScreen() {
               </TouchableOpacity>
             ) : null}
 
+            {showRequests || conversations.some((c) => c.isRequest) ? (
+              <TouchableOpacity
+                onPress={() => setShowRequests((v) => !v)}
+                accessibilityRole="button"
+                style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 12 }}
+              >
+                <Text style={{ color: colors.primary, fontWeight: '700' }}>{showRequests ? '← Back to chats' : '🛡 Message requests (spam)'}</Text>
+                {!showRequests ? <Text style={{ color: colors.textMuted }}>{conversations.filter((c) => c.isRequest).length}</Text> : null}
+              </TouchableOpacity>
+            ) : null}
+
             <FlatList
-            data={filteredConversations}
+            data={filteredConversations.filter((c) => !!c.isRequest === showRequests)}
             keyExtractor={(item) => item._id}
             style={{ flex: 1 }}
             contentContainerStyle={{
@@ -964,7 +975,7 @@ export default function MessagesScreen() {
                   ) : null}
                   {unread > 0 ? (
                     <View style={styles.unreadBadge}>
-                      <Text style={styles.unreadBadgeText}>{unread > 9 ? '9+' : unread}</Text>
+                      <Text style={styles.unreadBadgeText}>{unread > 99 ? '99+' : unread}</Text>
                     </View>
                   ) : (
                     <Text style={styles.chatTime}>{formatTime(item.lastMessageAt)}</Text>

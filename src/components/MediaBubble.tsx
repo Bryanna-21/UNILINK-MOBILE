@@ -57,6 +57,7 @@ export function MediaBubble({ fileUrl, fileName, fileType, fileSize, local, send
           ) : (
             <Image source={{ uri: source }} style={styles.image} resizeMode="cover" onError={() => setBroken(true)} />
           )}
+          {fileUrl && !sending && !broken ? <SaveButton url={fileUrl} name={fileName} overlay /> : null}
           {sending ? (
             <View style={styles.overlay}>
               <ActivityIndicator color="#fff" />
@@ -80,7 +81,7 @@ export function MediaBubble({ fileUrl, fileName, fileType, fileSize, local, send
     return (
       <View style={{ width: WIDTH }}>
         <FeedVideo uri={fileUrl} height={WIDTH * 0.75} />
-        <SaveButton url={fileUrl} name={fileName} color={onMine ? '#fff' : undefined} />
+        <SaveButton url={fileUrl} name={fileName} overlay />
       </View>
     );
   }

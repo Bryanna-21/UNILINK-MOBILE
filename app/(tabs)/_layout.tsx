@@ -2,6 +2,7 @@ import { Tabs } from 'expo-router';
 import { View, Text } from 'react-native';
 import { EmergencyShortcut } from '../../src/components/EmergencyShortcut';
 import { useColors } from '../../src/constants/theme';
+import { useUnreadTotal } from '../../src/hooks/useUnreadTotal';
 import type { ColorValue } from 'react-native';
 
 function TabIcon({ glyph, color }: { glyph: string; color: ColorValue }) {
@@ -13,6 +14,7 @@ function TabIcon({ glyph, color }: { glyph: string; color: ColorValue }) {
 }
 
 export default function TabsLayout() {
+  const unread = useUnreadTotal();
   const colors = useColors();
 
   return (
@@ -61,6 +63,8 @@ export default function TabsLayout() {
         name="messages"
         options={{
           title: 'Messages',
+          tabBarBadge: unread > 99 ? '99+' : unread || undefined,
+          tabBarBadgeStyle: { backgroundColor: '#E53935', color: '#FFFFFF' },
           tabBarIcon: ({ color }) => <TabIcon glyph="💬" color={color} />,
         }}
       />
