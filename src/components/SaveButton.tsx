@@ -15,7 +15,7 @@ let folder: Directory | null = null;
 
 const extensionOf = (value: string) => /\.([a-z0-9]{2,5})(?:\?|$)/i.exec(value)?.[1]?.toLowerCase();
 
-export function SaveButton({ url, name, color }: { url: string; name?: string | null; color?: string }) {
+export function SaveButton({ url, name, color, overlay }: { url: string; name?: string | null; color?: string; overlay?: boolean }) {
   const colors = useColors();
   const [busy, setBusy] = useState(false);
   const save = async () => {
@@ -37,8 +37,8 @@ export function SaveButton({ url, name, color }: { url: string; name?: string | 
     }
   };
   return (
-    <TouchableOpacity onPress={save} disabled={busy} style={{ paddingVertical: 6 }} accessibilityRole="button" accessibilityLabel="Download">
-      <Text style={{ color: color ?? colors.primary }}>{busy ? 'Downloading…' : '⬇ Download'}</Text>
+    <TouchableOpacity onPress={save} disabled={busy} style={overlay ? { position: 'absolute', top: 8, right: 8, zIndex: 5, elevation: 5, backgroundColor: 'rgba(0,0,0,0.7)', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 7 } : { paddingVertical: 6 }} accessibilityRole="button" accessibilityLabel="Download">
+      <Text style={{ color: overlay ? '#fff' : color ?? colors.primary, fontWeight: '700' }}>{busy ? 'Saving…' : overlay ? '⬇ Save' : '⬇ Download'}</Text>
     </TouchableOpacity>
   );
 }

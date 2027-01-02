@@ -51,7 +51,10 @@
           "cameraPermission": "Allow UniLink to use the camera to scan event check-in QR codes."
         }
       ],
-      "expo-notifications"
+      [
+        "expo-notifications",
+        { "color": "#FF6B4A" }
+      ]
     ],
     "experiments": {
       "typedRoutes": true
