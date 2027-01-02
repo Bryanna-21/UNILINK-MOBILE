@@ -1,3 +1,4 @@
+import { LinkRow } from '../../src/components/LinkRow';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Image, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
@@ -520,6 +521,7 @@ export default function ProfileScreen() {
             <TouchableOpacity style={styles.stat} onPress={() => router.push('/profile/following' as any)}><Text style={styles.statValue}>{following.length}</Text><Text style={styles.statLabel}>Following</Text></TouchableOpacity>
           </View>
           <TouchableOpacity style={styles.edit} onPress={() => router.push('/profile/edit')} accessibilityRole="button"><Text style={styles.editText}>Edit Profile</Text></TouchableOpacity>
+          {user?.id ? <LinkRow path={`/user/${user.id}`} /> : null}
         </View>
         <View style={styles.tabs}>
           {(['posts', 'reels', 'reshared', 'liked'] as const).map((tab) => {

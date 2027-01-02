@@ -1,3 +1,4 @@
+import { LinkRow } from '../../src/components/LinkRow';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Image, Alert } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
@@ -262,6 +263,8 @@ export default function UserProfileScreen() {
         {user.username ? <Text style={[styles.role, { textTransform: 'none' }]}>@{user.username}</Text> : null}
         <Text style={styles.role}>{user.role}</Text>
         {user.bio ? <Text style={styles.bio}>{user.bio}</Text> : null}
+
+        <LinkRow path={`/user/${id}`} />
 
         {!isOwnProfile ? (
           <View style={styles.actionRow}>
