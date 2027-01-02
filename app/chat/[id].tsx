@@ -1,3 +1,4 @@
+import { LinkText } from '../../src/components/LinkText';
 import { useState, useCallback, useRef, useMemo, useEffect, useSyncExternalStore } from 'react';
 import { View, Text, FlatList, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, KeyboardAvoidingView, Alert, Share } from 'react-native';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
@@ -591,7 +592,9 @@ export default function ChatDetailScreen() {
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
       {isLoading ? (
-        <ActivityIndicator style={{ marginTop: Spacing.xl }} color={colors.primary} />
+        <View style={{ flex: 1 }}>
+          <ActivityIndicator style={{ marginTop: Spacing.xl }} color={colors.primary} />
+        </View>
       ) : (
         <FlatList
           data={rows}
@@ -681,7 +684,7 @@ export default function ChatDetailScreen() {
                         />
                       ) : null}
                       {item.text ? (
-                        <Text style={[styles.bubbleText, isMine && styles.bubbleTextMine, (item.fileUrl || item.localAttachment) && { marginTop: 6 }]}>{item.text}</Text>
+                        <LinkText style={[styles.bubbleText, isMine && styles.bubbleTextMine, (item.fileUrl || item.localAttachment) && { marginTop: 6 }]}>{item.text}</LinkText>
                       ) : null}
                       {item.editedAt ? <Text style={[styles.editedText, isMine && styles.editedTextMine]}>edited</Text> : null}
                     </>

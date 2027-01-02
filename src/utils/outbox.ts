@@ -98,6 +98,10 @@ export function createOutbox(deps: Deps) {
       set({ items: state.items.filter((i) => i.localId !== localId) });
     },
     // Forget sent records the chat has now loaded from the server.
+    // Puts back messages saved before the app closed (or empties the queue when the account changes).
+    replace(items: OutboxItem[]) {
+      set({ items, sent: [] });
+    },
     prune(conversationId: string, loadedIds: string[]) {
       if (!state.sent.some((s) => s.conversationId === conversationId)) return;
       const loaded = new Set(loadedIds);

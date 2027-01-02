@@ -1,3 +1,4 @@
+import { LinkRow } from '../../src/components/LinkRow';
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   View,
@@ -29,6 +30,7 @@ import { audienceBadge, canReshare } from '../../src/utils/audience';
 import { savePostMedia } from '../../src/utils/savePost';
 import PostMenu from '../../src/components/PostMenu';
 import { useAuthStore } from '../../src/store/authStore';
+import { SaveButton } from '../../src/components/SaveButton';
 import { useColors, Radius, Spacing } from '../../src/constants/theme';
 import LoadingSkeleton, { LoadingSkeletonList } from '../../src/components/LoadingSkeleton';
 
@@ -777,6 +779,8 @@ export default function CampusScreen() {
                         {item.liked ? '❤️' : '🤍'} {item.likes}
                       </Text>
                     </TouchableOpacity>
+                    {item.media?.[0]?.url ? <SaveButton url={item.media[0].url} /> : null}
+                    <LinkRow path={`/post/${item._id}`} />
                     {item.userId === currentUserId && (
                       <TouchableOpacity style={styles.postAction} onPress={() => handleShare(item._id)} accessibilityRole="button" accessibilityLabel="Share outside UniLink">
                         <Text style={styles.likeButton}>🔗 Share</Text>
@@ -936,6 +940,8 @@ export default function CampusScreen() {
                         {item.likes}
                       </Text>
                     </TouchableOpacity>
+                    {item.media?.[0]?.url ? <SaveButton url={item.media[0].url} /> : null}
+                    <LinkRow path={`/post/${item._id}`} />
                     {item.userId === currentUserId && (
                       <TouchableOpacity style={styles.postAction} onPress={() => handleShare(item._id)} accessibilityRole="button" accessibilityLabel="Share outside UniLink">
                         <Text style={styles.likeButton}>🔗 Share</Text>

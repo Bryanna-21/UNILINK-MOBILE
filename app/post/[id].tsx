@@ -1,3 +1,5 @@
+import { SaveButton } from '../../src/components/SaveButton';
+import { LinkRow } from '../../src/components/LinkRow';
 import { useState, useCallback, useEffect } from 'react';
 import {
   View,
@@ -202,6 +204,8 @@ export default function PostScreen() {
           {post.title ? <Text style={[styles.postTitle, { color: colors.text }]}>{post.title}</Text> : null}
           {post.content ? <Text style={[styles.postContent, { color: colors.text }]}>{post.content}</Text> : null}
           {post.media && post.media.length > 0 ? <PostMediaList media={post.media} postId={post._id} /> : null}
+          {post.media?.map((m, i) => <SaveButton key={`save-${i}`} url={m.url} name={m.originalName} />)}
+          <LinkRow path={`/post/${post._id}`} />
         </View>
       )}
 

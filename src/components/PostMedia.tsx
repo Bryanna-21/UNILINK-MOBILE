@@ -1,3 +1,4 @@
+import { SaveButton } from './SaveButton';
 import { Image, StyleSheet, View } from 'react-native';
 import { FeedVideo } from './SafeVideo';
 import DocumentViewer from './DocumentViewer';
@@ -19,6 +20,7 @@ export default function PostMedia({ media }: { media: DetailMedia[] }) {
 
   return (
     <View style={styles.stack}>
+      {media.map((m, i) => <SaveButton key={`save-${i}`} url={m.url} name={(m as any).originalName} />)}
       {media.map((m, i) => {
         const key = `${m.publicId ?? m.url}-${i}`;
         if (m.type === 'video') {

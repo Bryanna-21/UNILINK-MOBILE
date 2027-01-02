@@ -48,6 +48,7 @@ export function routeForNotification(data: NotificationData | null | undefined):
 
   // Tapping an incoming-call push opens that call; a missed-call push opens the chat.
   if (type === 'incoming_call' && ID.test(str(d.callId))) return `/call/${str(d.callId)}`;
+  if (type === 'message' && ID.test(str(d.conversationId))) return `/chat/${str(d.conversationId)}`;
   if (type === 'missed_call' && ID.test(str(d.conversationId))) return `/chat/${str(d.conversationId)}`;
 
   if (type === 'moderation' || link === '/account-standing') return '/account-standing';
